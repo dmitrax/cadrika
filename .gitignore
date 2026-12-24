@@ -1,0 +1,31 @@
+# private instructions of a clone, linked by tools/setup_clone.py
+CLAUDE.local.md
+.claude/
+
+# environments and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# secrets never live here
+.env
+.env.*
+
+# media and render output never live here (tools/guard.py refuses them too)
+work/
+out/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.avi
+*.m4v
+*.wav
+*.mp3
+*.m4a
+*.aac
+*.flac
+*.ogg
+*.opus
