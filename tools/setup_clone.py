@@ -40,7 +40,7 @@ def main() -> None:
     if private:
         words = Path(git("rev-parse", "--git-path", "info/private-words"))
         links = {
-            private / "claude-local.md": Path("CLAUDE.local.md"),
+            private / "claude-local.md": Path("CLAUDE.md"),
             private / "private-words.txt": words,
         }
         missing = [str(source) for source in links if not source.is_file()]

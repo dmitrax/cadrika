@@ -1,4 +1,5 @@
 # private instructions of a clone, linked by tools/setup_clone.py
+CLAUDE.md
 CLAUDE.local.md
 .claude/
 

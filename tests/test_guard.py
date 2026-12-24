@@ -38,7 +38,7 @@ class GuardCase(unittest.TestCase):
         self.git("config", "user.email", "tester@example.com")
         self.python(SETUP, "--private-dir", str(self.private), check=True)
         self.git("config", "core.hooksPath", os.devnull)
-        (self.repo / ".gitignore").write_text("CLAUDE.local.md\n")
+        (self.repo / ".gitignore").write_text("CLAUDE.md\n")
         self.commit("chore: start")
 
     def git(self, *args: str, cwd: Path | None = None) -> str:
@@ -150,9 +150,9 @@ class Staged(GuardCase):
         self.staged("src/a.py", f"token = '{SECRET}'\n", 1, "a secret")
 
     def test_private_instructions_tracked(self):
-        (self.repo / "CLAUDE.local.md").unlink()
+        (self.repo / "CLAUDE.md").unlink()
         (self.repo / ".gitignore").unlink()
-        self.staged("CLAUDE.local.md", "x\n", 1, "must never be tracked")
+        self.staged("CLAUDE.md", "x\n", 1, "must never be tracked")
 
     def test_index_is_judged_not_the_working_tree(self):
         self.write("src/a.py", f"# {CYRILLIC}\n")
@@ -199,10 +199,10 @@ class CannotCheck(GuardCase):
 
     def test_dangling_private_instructions(self):
         (self.private / "claude-local.md").unlink()
-        self.expect(self.python(GUARD, "--staged"), 2, "CLAUDE.local.md is missing")
+        self.expect(self.python(GUARD, "--staged"), 2, "CLAUDE.md is missing")
 
     def test_clone_without_private_words_on_purpose(self):
-        (self.repo / "CLAUDE.local.md").unlink()
+        (self.repo / "CLAUDE.md").unlink()
         self.python(SETUP, "--no-private-words", check=True)
         self.expect(self.python(GUARD, "--staged"), 0, "private words are off")
 

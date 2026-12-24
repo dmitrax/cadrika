@@ -36,8 +36,7 @@ CYRILLIC_DATA_FILES: frozenset[str] = frozenset()
 
 # What the repository may hold. Everything else is refused.
 ROOT_FILES = frozenset(
-    ".gitattributes .gitignore .python-version CLAUDE.md LICENSE README.md pyproject.toml "
-    "uv.lock".split()
+    ".gitattributes .gitignore .python-version LICENSE README.md pyproject.toml uv.lock".split()
 )
 KINDS = {
     ".githooks": {""},
@@ -51,7 +50,7 @@ KINDS = {
 LISTED_FILES: frozenset[str] = frozenset()
 
 MAX_BYTES = 1_000_000
-NEVER_TRACKED = frozenset({"CLAUDE.local.md"})
+NEVER_TRACKED = frozenset({"CLAUDE.md", "CLAUDE.local.md"})
 
 CYRILLIC = re.compile("[\u0400-\u052f\u1c80-\u1c8f\u2de0-\u2dff\ua640-\ua69f]")
 HOME_PATH = re.compile(
@@ -88,8 +87,8 @@ def load_private_words() -> list[str]:
         print("guard: private words are off in this clone", file=sys.stderr)
         return []
     hint = "run tools/setup_clone.py"
-    if not Path("CLAUDE.local.md").exists():
-        raise CannotCheck(f"CLAUDE.local.md is missing or a dangling link: {hint}")
+    if not Path("CLAUDE.md").exists():
+        raise CannotCheck(f"CLAUDE.md is missing or a dangling link: {hint}")
     path = Path(git_text("rev-parse", "--git-path", "info/private-words").strip())
     if not path.exists():
         raise CannotCheck(f"the private word list is missing or a dangling link: {hint}")
