@@ -26,5 +26,6 @@ uv run --no-project --python 3.14 tools/setup_clone.py --no-private-words
 uv run --no-project --python 3.14 -m unittest discover -s tests
 ```
 
-The first command turns on the hooks in `.githooks/`. They run `tools/guard.py`, which refuses
-Cyrillic, absolute home paths, media, large files and secrets.
+The first command turns on the hooks in `.githooks/`. They run `tools/guard.py`, which passes
+only code and its documentation. It refuses media, texts and project files made with the engine,
+as well as Cyrillic, absolute home paths, large files and secrets.

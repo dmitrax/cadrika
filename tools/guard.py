@@ -7,7 +7,10 @@ Rules:
   4. none of the clone's private words. The list is local (`.git/info/private-words`, one
      word per line) and never committed: naming a word here would publish it. A finding
      prints the place, never the word;
-  5. no media, and no file over MAX_BYTES;
+  5. code and its documentation only: a file passes when its place and kind are listed below.
+     What the engine makes (video, images, texts, subtitles, project files) is refused because
+     it is not listed, so a new kind of product needs no new rule. No binary data, and no file
+     over MAX_BYTES;
   6. no secrets (gitleaks).
 
 Usage: guard.py --staged            what is staged, read from the index
@@ -31,11 +34,23 @@ from pathlib import Path, PurePosixPath
 # Data files whose contents may hold Cyrillic. Their names are ASCII like any other.
 CYRILLIC_DATA_FILES: frozenset[str] = frozenset()
 
-MAX_BYTES = 1_000_000
-MEDIA_SUFFIXES = frozenset(
-    ".mp4 .mov .mkv .webm .avi .m4v .mts .mxf .wav .mp3 .m4a .aac .flac .ogg .opus "
-    ".jpg .jpeg .png .heic .gif .webp .tif .tiff .psd".split()
+# What the repository may hold. Everything else is refused.
+ROOT_FILES = frozenset(
+    ".gitattributes .gitignore .python-version CLAUDE.md LICENSE README.md pyproject.toml "
+    "uv.lock".split()
 )
+KINDS = {
+    ".githooks": {""},
+    ".github": {".yml"},
+    "docs": {".md"},
+    "src": {".py"},
+    "tests": {".py"},
+    "tools": {".py"},
+}
+# Single files of any other kind the engine itself needs, by full path: a font, a word list.
+LISTED_FILES: frozenset[str] = frozenset()
+
+MAX_BYTES = 1_000_000
 NEVER_TRACKED = frozenset({"CLAUDE.local.md"})
 
 CYRILLIC = re.compile("[\u0400-\u052f\u1c80-\u1c8f\u2de0-\u2dff\ua640-\ua69f]")
@@ -85,6 +100,13 @@ def load_private_words() -> list[str]:
     return words
 
 
+def belongs(path: str) -> bool:
+    if path in ROOT_FILES or path in LISTED_FILES:
+        return True
+    parts = PurePosixPath(path)
+    return parts.suffix in KINDS.get(parts.parts[0], ())
+
+
 class Guard:
     def __init__(self) -> None:
         self.words = load_private_words()
@@ -126,14 +148,16 @@ class Guard:
         self.name("file", path)
         if path in NEVER_TRACKED:
             self.refuse(path, "must never be tracked")
-        if PurePosixPath(path).suffix.lower() in MEDIA_SUFFIXES:
-            self.refuse(path, "media does not belong in the repository")
+        if not belongs(path):
+            self.refuse(path, "not code or its documentation (see KINDS in tools/guard.py)")
         if int(git_text("cat-file", "-s", blob)) > MAX_BYTES:
             self.refuse(path, f"larger than {MAX_BYTES} bytes")
             return
         data = git("cat-file", "blob", blob)
         # In binary data the bytes of Cyrillic letters occur by chance; the other rules hold.
         binary = b"\0" in data
+        if binary and path not in LISTED_FILES:
+            self.refuse(path, "binary data")
         allowed = binary or path in CYRILLIC_DATA_FILES
         self.text(path, data.decode("utf-8", "replace"), cyrillic_allowed=allowed)
 

@@ -93,40 +93,61 @@ class Staged(GuardCase):
         self.staged("src/a.py", "print('dash \u2014 is fine')\n", 0)
 
     def test_cyrillic_text(self):
-        self.staged("a.py", f"ok\n# {CYRILLIC}\n", 1, "a.py:2: Cyrillic")
+        self.staged("src/a.py", f"ok\n# {CYRILLIC}\n", 1, "src/a.py:2: Cyrillic")
 
     def test_cyrillic_file_name(self):
-        self.staged(f"{CYRILLIC}.py", "x\n", 1, "the name is not ASCII")
+        self.staged(f"src/{CYRILLIC}.py", "x\n", 1, "the name is not ASCII")
 
     def test_cyrillic_directory_name(self):
-        self.staged(f"{CYRILLIC}/a.py", "x\n", 1, "the name is not ASCII")
+        self.staged(f"src/{CYRILLIC}/a.py", "x\n", 1, "the name is not ASCII")
 
     def test_other_non_ascii_name(self):
-        self.staged("caf\u00e9.py", "x\n", 1, "the name is not ASCII")
+        self.staged("src/caf\u00e9.py", "x\n", 1, "the name is not ASCII")
 
     def test_cyrillic_branch(self):
         self.git("switch", "-q", "-c", CYRILLIC)
-        self.staged("a.py", "x\n", 1, "the name is not ASCII")
+        self.staged("src/a.py", "x\n", 1, "the name is not ASCII")
 
     def test_home_paths(self):
         for number, home in enumerate(HOMES):
             with self.subTest(number):
-                self.staged("a.py", f"p = '{home}'\n", 1, "a.py:1: an absolute home path")
+                self.staged("src/a.py", f"p = '{home}'\n", 1, "src/a.py:1: an absolute home path")
 
     def test_private_word_any_case(self):
-        self.staged("a.py", f"# {WORD.upper()}\n", 1, "a.py:1: a private word")
+        self.staged("src/a.py", f"# {WORD.upper()}\n", 1, "src/a.py:1: a private word")
 
     def test_private_word_in_name(self):
-        self.staged(f"{WORD}.py", "x\n", 1, "a private word in the name")
+        self.staged(f"src/{WORD}.py", "x\n", 1, "a private word in the name")
 
-    def test_media(self):
-        self.staged("clip.MP4", b"\0\1", 1, "media")
+    def test_products_are_refused_everywhere(self):
+        products = """clip.mp4 src/clip.MP4 docs/cover.png tests/voice.wav src/talk.srt docs/post.txt
+            src/project.json docs/post.html docs/deck.pdf src/description.md post.md work/a.py
+            output/post.md clip"""
+        for name in products.split():
+            self.write(name, "plain english text\n")
+        self.git("add", "-A")
+        done = self.python(GUARD, "--staged")
+        self.expect(done, 1)
+        for name in products.split():
+            with self.subTest(name):
+                self.assertIn(f"guard: {name}: not code", done.stderr)
+
+    def test_code_and_documentation_pass(self):
+        names = """pyproject.toml uv.lock docs/a.md src/pkg/a.py tests/a.py tools/a.py
+            .github/workflows/ci.yml .githooks/pre-commit"""
+        for name in names.split():
+            self.write(name, "x\n")
+        self.git("add", "-A")
+        self.expect(self.python(GUARD, "--staged"), 0)
+
+    def test_binary_under_a_code_name(self):
+        self.staged("src/a.py", b"\0\1", 1, "binary data")
 
     def test_large_file(self):
-        self.staged("big.txt", "x" * 1_000_001, 1, "larger than")
+        self.staged("src/big.py", "x" * 1_000_001, 1, "larger than")
 
     def test_secret(self):
-        self.staged("a.py", f"token = '{SECRET}'\n", 1, "a secret")
+        self.staged("src/a.py", f"token = '{SECRET}'\n", 1, "a secret")
 
     def test_private_instructions_tracked(self):
         (self.repo / "CLAUDE.local.md").unlink()
@@ -134,9 +155,9 @@ class Staged(GuardCase):
         self.staged("CLAUDE.local.md", "x\n", 1, "must never be tracked")
 
     def test_index_is_judged_not_the_working_tree(self):
-        self.write("a.py", f"# {CYRILLIC}\n")
+        self.write("src/a.py", f"# {CYRILLIC}\n")
         self.git("add", "-A")
-        self.write("a.py", "clean\n")
+        self.write("src/a.py", "clean\n")
         self.expect(self.python(GUARD, "--staged"), 1, "Cyrillic")
 
     def test_data_file_may_hold_cyrillic_but_its_name_may_not(self):
@@ -145,8 +166,12 @@ class Staged(GuardCase):
         empty = "CYRILLIC_DATA_FILES: frozenset[str] = frozenset()"
         self.assertIn(empty, source)
         patched = self.temp / "guard.py"
-        listed = f"CYRILLIC_DATA_FILES = frozenset({names!r})"
-        patched.write_text(source.replace(empty, listed), encoding="utf-8")
+        no_files = "LISTED_FILES: frozenset[str] = frozenset()"
+        self.assertIn(no_files, source)
+        listed = f"frozenset({names!r})"
+        source = source.replace(empty, f"CYRILLIC_DATA_FILES = {listed}")
+        source = source.replace(no_files, f"LISTED_FILES = {listed}")
+        patched.write_text(source, encoding="utf-8")
         self.write(names[0], CYRILLIC)
         self.git("add", "-A")
         self.expect(self.python(patched, "--staged"), 0)
@@ -202,11 +227,11 @@ class Push(GuardCase):
         self.expect(self.push(), 0)
 
     def test_text_removed_by_a_later_commit(self):
-        self.write("a.py", f"# {CYRILLIC}\n")
+        self.write("src/a.py", f"# {CYRILLIC}\n")
         self.commit("feat: one")
-        self.write("a.py", "clean\n")
+        self.write("src/a.py", "clean\n")
         self.commit("feat: two")
-        self.expect(self.push(), 1, "a.py:1: Cyrillic")
+        self.expect(self.push(), 1, "src/a.py:1: Cyrillic")
 
     def test_message(self):
         self.commit(f"feat: {CYRILLIC}")
@@ -218,9 +243,9 @@ class Push(GuardCase):
         self.expect(self.push(), 1, "author or committer")
 
     def test_secret_in_history(self):
-        self.write("a.py", f"token = '{SECRET}'\n")
+        self.write("src/a.py", f"token = '{SECRET}'\n")
         self.commit("feat: one")
-        self.write("a.py", "clean\n")
+        self.write("src/a.py", "clean\n")
         self.commit("feat: two")
         self.expect(self.push(), 1, "a secret")
 
@@ -243,9 +268,9 @@ class Everything(GuardCase):
         self.expect(self.python(GUARD, "--all"), 0)
 
     def test_refused(self):
-        self.write("a.py", f"# {CYRILLIC}\n")
+        self.write("src/a.py", f"# {CYRILLIC}\n")
         self.commit("feat: one")
-        self.expect(self.python(GUARD, "--all"), 1, "a.py:1: Cyrillic")
+        self.expect(self.python(GUARD, "--all"), 1, "src/a.py:1: Cyrillic")
 
 
 if __name__ == "__main__":

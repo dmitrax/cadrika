@@ -27,9 +27,13 @@ file is ignored by git and never committed.
 ## Checks
 - `tools/guard.py` runs from the git hooks. Never skip it with `--no-verify`.
 - A new rule in the guard comes with a test where the guard must refuse.
+- The guard passes only the kinds of files it lists. A new kind, or a single file in
+  `LISTED_FILES`, is added only with the owner's word.
 - Test data is synthetic. Recordings of real people are never used in this repository.
 
 ## Do not
 - Never push without the owner's explicit word.
-- Never commit media, recordings or personal data; the repository holds code only.
+- Never commit anything made with the engine or for it: recordings, video, images, covers,
+  texts, subtitles, transcripts, project files, personal data. The repository holds code and its
+  documentation only; projects and their output live outside it.
 - Never stop processes by pattern (`pkill -f …`) — only the PIDs this session started.
