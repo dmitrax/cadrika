@@ -1,0 +1,28 @@
+[project]
+name = "cadrika"
+version = "0.0.0"
+requires-python = "==3.14.*"
+license = "LicenseRef-PolyForm-Strict-1.0.0"
+license-files = ["LICENSE"]
+classifiers = ["Private :: Do Not Upload"]
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "pytest-xdist==3.9.0", "ruff==0.17.8"]
+
+[build-system]
+requires = ["uv_build==0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.14.0,<0.15"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tools"]
