@@ -36,7 +36,15 @@ CYRILLIC_DATA_FILES: frozenset[str] = frozenset()
 
 # What the repository may hold. Everything else is refused.
 ROOT_FILES = frozenset(
-    ".gitattributes .gitignore .python-version LICENSE README.md pyproject.toml uv.lock".split()
+    [
+        ".gitattributes",
+        ".gitignore",
+        ".python-version",
+        "LICENSE",
+        "README.md",
+        "pyproject.toml",
+        "uv.lock",
+    ]
 )
 KINDS = {
     ".githooks": {""},
@@ -81,7 +89,7 @@ def git_names(*args: str) -> list[str]:
 
 def load_private_words() -> list[str]:
     setting = subprocess.run(
-        ["git", "config", "--get", "cadrika.privateWords"], capture_output=True, text=True
+        ["git", "config", "--get", "cadrika.privateWords"], capture_output=True, encoding="utf-8"
     ).stdout.strip()
     if setting == "none":
         print("guard: private words are off in this clone", file=sys.stderr)
@@ -195,7 +203,9 @@ class Guard:
             raise CannotCheck("gitleaks is missing: nothing was scanned for secrets")
         env = {k: v for k, v in os.environ.items() if not k.startswith("GITLEAKS_")}
         command = [tool, "git", "--redact", "--no-banner", "--exit-code", "42", *args, "."]
-        done = subprocess.run(command, capture_output=True, text=True, env=env)
+        done = subprocess.run(
+            command, capture_output=True, encoding="utf-8", errors="replace", env=env
+        )
         if done.returncode == 42:
             self.refuse("gitleaks", "a secret (gitleaks git --redact --verbose shows where)")
         elif done.returncode:
@@ -205,9 +215,7 @@ class Guard:
 def check_staged(guard: Guard) -> None:
     head = subprocess.run(["git", "symbolic-ref", "--short", "HEAD"], capture_output=True)
     guard.name("branch", os.fsdecode(head.stdout.strip()))
-    changed = git_names(
-        "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=d", "-z"
-    )
+    changed = git_names("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=d", "-z")
     guard.index(changed)
     guard.secrets("--pre-commit", "--staged")
 
@@ -249,6 +257,13 @@ def check_push(guard: Guard, url: str, refs: list[str]) -> None:
             guard.secrets("--log-opts", " ".join([sha, *known]))
 
 
+def check_all(guard: Guard) -> None:
+    if git_text("rev-parse", "--is-shallow-repository").strip() != "false":
+        raise CannotCheck("the clone is shallow: most of the history would go unscanned")
+    guard.index()
+    guard.secrets()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Refuse what must not be published.")
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -270,8 +285,7 @@ def main() -> int:
             refs = [os.fsdecode(line) for line in sys.stdin.buffer.read().splitlines()]
             check_push(guard, args.push[1], refs)
         else:
-            guard.index()
-            guard.secrets()
+            check_all(guard)
     except (CannotCheck, OSError) as error:
         print(f"guard: could not check: {error}", file=sys.stderr)
         return 2

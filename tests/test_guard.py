@@ -1,94 +1,11 @@
-"""The guard must refuse every sample that breaks a rule, and pass the clean ones.
+"""The guard must refuse every sample that breaks a rule, and pass the clean ones."""
 
-Forbidden samples are assembled at run time, so this file itself stays clean.
-"""
-
-import os
-import shutil
-import subprocess
-import sys
-import tempfile
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-GUARD = ROOT / "tools" / "guard.py"
-SETUP = ROOT / "tools" / "setup_clone.py"
-CYRILLIC = "".join(map(chr, (0x43F, 0x440, 0x43E, 0x431, 0x430)))
-WORD = "Zanzibarov"
-HOMES = ["/" + "home/someone/x", "/" + "Users/someone/x", "C:" + "\\Users\\someone"]
-SECRET = "ghp_" + "wWPw5k4aXcaT4fNP0UcnZwJUVFk6LO0pINUx"
+from sample_repo import CYRILLIC, GUARD, HOMES, SECRET, SETUP, WORD, SampleRepo
 
 
-class GuardCase(unittest.TestCase):
-    def setUp(self) -> None:
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.temp = Path(temp.name)
-        self.repo = self.temp / "repo"
-        self.private = self.temp / "private"
-        self.private.mkdir()
-        (self.private / "claude-local.md").write_text("private\n")
-        (self.private / "private-words.txt").write_text(f"# people\n{WORD}\n")
-        # A hook runs with git's variables set; the samples live in a repository of their own.
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        self.env |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-        self.git("init", "-q", "-b", "main", str(self.repo), cwd=self.temp)
-        self.git("config", "user.name", "tester")
-        self.git("config", "user.email", "tester@example.com")
-        self.python(SETUP, "--private-dir", str(self.private), check=True)
-        self.git("config", "core.hooksPath", os.devnull)
-        (self.repo / ".gitignore").write_text("CLAUDE.md\n")
-        self.commit("chore: start")
-
-    def git(self, *args: str, cwd: Path | None = None) -> str:
-        done = subprocess.run(
-            ["git", *args], cwd=cwd or self.repo, env=self.env, capture_output=True, text=True
-        )
-        self.assertEqual(done.returncode, 0, done.stderr)
-        return done.stdout.strip()
-
-    def python(self, script: Path, *args: str, check: bool = False, stdin: str = "", env=None):
-        return subprocess.run(
-            [sys.executable, str(script), *args],
-            cwd=self.repo,
-            env=env or self.env,
-            input=stdin,
-            capture_output=True,
-            text=True,
-            check=check,
-        )
-
-    def write(self, name: str, data: str | bytes) -> None:
-        path = self.repo / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data if isinstance(data, bytes) else data.encode())
-
-    def commit(self, message: str) -> None:
-        self.git("add", "-A")
-        self.git("commit", "-q", "--allow-empty", "-m", message)
-
-    def expect(self, done, code: int, text: str = "") -> None:
-        self.assertEqual(done.returncode, code, done.stderr)
-        self.assertIn(text, done.stderr)
-
-    def staged(self, name: str, data: str | bytes, code: int, text: str = "") -> None:
-        self.write(name, data)
-        self.git("add", "-A")
-        done = self.python(GUARD, "--staged")
-        self.expect(done, code, text)
-        self.assertNotIn(WORD.lower(), done.stderr.lower())
-
-    def push(self, ref: str = "refs/heads/main", sha: str = ""):
-        remote = self.temp / "remote.git"
-        if not remote.exists():
-            self.git("init", "-q", "--bare", str(remote), cwd=self.temp)
-        sha = sha or self.git("rev-parse", "HEAD")
-        line = f"{ref} {sha} {ref} {'0' * 40}\n"
-        return self.python(GUARD, "--push", "origin", str(remote), stdin=line)
-
-
-class Staged(GuardCase):
+class Staged(SampleRepo):
     def test_clean(self):
         self.staged("src/a.py", "print('dash \u2014 is fine')\n", 0)
 
@@ -120,9 +37,9 @@ class Staged(GuardCase):
         self.staged(f"src/{WORD}.py", "x\n", 1, "a private word in the name")
 
     def test_products_are_refused_everywhere(self):
-        products = """clip.mp4 src/clip.MP4 docs/cover.png tests/voice.wav src/talk.srt docs/post.txt
-            src/project.json docs/post.html docs/deck.pdf src/description.md post.md work/a.py
-            output/post.md clip"""
+        products = """clip.mp4 src/clip.MP4 docs/cover.png tests/voice.wav src/talk.srt
+            docs/post.txt src/project.json docs/post.html docs/deck.pdf src/description.md
+            post.md work/a.py output/post.md clip"""
         for name in products.split():
             self.write(name, "plain english text\n")
         self.git("add", "-A")
@@ -180,13 +97,9 @@ class Staged(GuardCase):
         self.expect(self.python(patched, "--staged"), 1, "the name is not ASCII")
 
 
-class CannotCheck(GuardCase):
+class CannotCheck(SampleRepo):
     def test_no_gitleaks(self):
-        # A folder with git alone: the two may be installed side by side.
-        tools = self.temp / "bin"
-        tools.mkdir()
-        (tools / "git").symlink_to(shutil.which("git"))
-        env = self.env | {"PATH": str(tools)}
+        env = self.without_gitleaks()
         self.expect(self.python(GUARD, "--staged", env=env), 2, "gitleaks is missing")
 
     def test_dangling_word_list(self):
@@ -207,7 +120,7 @@ class CannotCheck(GuardCase):
         self.expect(self.python(GUARD, "--staged"), 0, "private words are off")
 
 
-class Message(GuardCase):
+class Message(SampleRepo):
     def message(self, text: str, code: int, expected: str = "") -> None:
         self.write("../message", text)
         self.expect(self.python(GUARD, "--message", str(self.temp / "message")), code, expected)
@@ -222,7 +135,7 @@ class Message(GuardCase):
         self.message(f"fix: a thing\n\nfor {WORD}\n", 1, "commit message:3: a private word")
 
 
-class Push(GuardCase):
+class Push(SampleRepo):
     def test_clean(self):
         self.expect(self.push(), 0)
 
@@ -263,7 +176,7 @@ class Push(GuardCase):
         self.expect(done, 2, "could not check")
 
 
-class Everything(GuardCase):
+class Everything(SampleRepo):
     def test_clean(self):
         self.expect(self.python(GUARD, "--all"), 0)
 
@@ -271,6 +184,14 @@ class Everything(GuardCase):
         self.write("src/a.py", f"# {CYRILLIC}\n")
         self.commit("feat: one")
         self.expect(self.python(GUARD, "--all"), 1, "src/a.py:1: Cyrillic")
+
+    def test_shallow_clone(self):
+        self.commit("feat: one")
+        shallow = self.temp / "shallow"
+        self.git("clone", "-q", "--depth", "1", self.repo.as_uri(), str(shallow), cwd=self.temp)
+        self.git("config", "cadrika.privateWords", "none", cwd=shallow)
+        self.repo = shallow
+        self.expect(self.python(GUARD, "--all"), 2, "the clone is shallow")
 
 
 if __name__ == "__main__":
