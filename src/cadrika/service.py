@@ -64,6 +64,8 @@ class Service:
                 for item in error.errors()
             ]
             raise CadrikaError("bad_arguments", "see details", details=details) from None
+        if tool.kind == "system":
+            return tool.run(asked)
         project = ProjectFolder(folder)
         if name == "project.create":
             return self._create(project, asked)

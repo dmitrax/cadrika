@@ -4,13 +4,21 @@ import sys
 
 from cadrika.adapters import cli
 from cadrika.core import sheets as core_sheets
+from cadrika.ffmpeg import setup
 from cadrika.media import library
 from cadrika.render import sheets as render_sheets
 from cadrika.service import Service
 
 
 def build() -> Service:
-    return Service([library.MODULE, core_sheets.MODULE, render_sheets.module(library.source)])
+    return Service(
+        [
+            setup.MODULE,
+            library.MODULE,
+            core_sheets.MODULE,
+            render_sheets.module(library.source),
+        ]
+    )
 
 
 def main() -> None:

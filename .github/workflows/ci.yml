@@ -53,6 +53,8 @@ jobs:
         run: |
           uv run --locked tools/get_gitleaks.py "$RUNNER_TEMP/gitleaks"
           echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+      - name: ffmpeg
+        run: uv run --locked cadrika ffmpeg.install
       - name: gate
         run: |
           git config cadrika.privateWords none

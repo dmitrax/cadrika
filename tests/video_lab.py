@@ -9,9 +9,11 @@ import subprocess
 from array import array
 from pathlib import Path
 
+from cadrika.platform.tools import find_tools
+
 WIDTH, HEIGHT, BITS = 128, 32, 16
 BARS = r"geq=lum='if(mod(floor(N/pow(2\,floor(X/8)))\,2)\,235\,16)':cb=128:cr=128"
-FFMPEG = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y"]
+FFMPEG = [find_tools().ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-y"]
 
 
 def run(command: list) -> bytes:

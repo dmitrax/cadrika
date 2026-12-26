@@ -28,14 +28,14 @@ class JobContext(Protocol):
 
 @dataclass(frozen=True)
 class Tool:
-    """`read` and `write` get the project and the arguments, `job` gets a context.
+    """`system` gets the arguments, `read` and `write` the project too, `job` a context.
 
     A `write` changes the project it is given, which is a copy, and returns its answer.
     """
 
     name: str
     summary: str
-    kind: Literal["read", "write", "job"]
+    kind: Literal["system", "read", "write", "job"]
     arguments: type[Arguments]
     run: Callable[..., dict]
 

@@ -13,7 +13,8 @@ def parser(service: Service) -> argparse.ArgumentParser:
     commands = top.add_subparsers(dest="tool", required=True, metavar="TOOL")
     for tool in service.tools.values():
         command = commands.add_parser(tool.name, help=tool.summary, allow_abbrev=False)
-        command.add_argument("--project", type=Path, default=Path(), metavar="DIR")
+        if tool.kind != "system":
+            command.add_argument("--project", type=Path, default=Path(), metavar="DIR")
         schema = tool.arguments.model_json_schema()
         for name in schema.get("properties", {}):
             command.add_argument(
@@ -30,7 +31,10 @@ def main(service: Service, argv: list[str]) -> int:
         if key.startswith("argument.") and value is not None
     }
     try:
-        answer = {"ok": True, **service.call(parsed["tool"], parsed["project"], arguments)}
+        answer = {
+            "ok": True,
+            **service.call(parsed["tool"], parsed.get("project", Path()), arguments),
+        }
     except CadrikaError as error:
         answer = {"ok": False, "error": error.as_dict()}
     # ASCII only: a console on Windows may not be able to print the rest.
