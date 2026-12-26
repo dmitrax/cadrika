@@ -103,9 +103,8 @@ def test_random_cuts_are_exact(cadrika, sources, name, seed):
     assert video_lab.numbers(film["file"]) == expected, (seed, pieces)
 
     stamps = video_lab.stamps(film["file"])
-    unit = Fraction(1, time.timescale(rate))
-    for number, stamp in enumerate(stamps):
-        assert abs(stamp - Fraction(number * rate[1], rate[0])) <= unit, (seed, pieces)
+    exact = [Fraction(number * rate[1], rate[0]) for number in range(len(expected))]
+    assert stamps == exact, (seed, pieces)
 
     # The sound before AAC, from the segments themselves: not one sample may differ.
     whole = original_sound(path)
