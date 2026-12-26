@@ -1,0 +1,36 @@
+"""From an older schema to the current one, step by step, over plain dictionaries.
+
+A step never imports the live models: they change, and a step must not. It writes out what it
+means by hand. The number is set by the chain, not by the step, so no step runs twice.
+"""
+
+from collections.abc import Callable, Sequence
+
+from cadrika.core.errors import CadrikaError
+
+Step = Callable[[dict], dict]
+
+# STEPS[0] turns version 1 into version 2.
+STEPS: tuple[Step, ...] = ()
+
+
+def version_of(raw: object, current: int) -> int:
+    """The number is read before anything else, and a newer file is not opened at all: an older
+    program would drop what it does not know and write the rest back."""
+    version = raw.get("schema_version") if isinstance(raw, dict) else None
+    if type(version) is not int or version < 1:
+        raise CadrikaError("not_a_project", "the file has no schema version")
+    if version > current:
+        raise CadrikaError(
+            "newer_project",
+            f"the project has schema version {version}, this program knows {current}",
+            hint="update cadrika",
+        )
+    return version
+
+
+def upgrade(raw: dict, steps: Sequence[Step] = STEPS) -> dict:
+    current = len(steps) + 1
+    for version in range(version_of(raw, current), current):
+        raw = steps[version - 1](raw) | {"schema_version": version + 1}
+    return raw

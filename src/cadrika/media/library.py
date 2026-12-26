@@ -9,6 +9,7 @@ from cadrika.core import time
 from cadrika.core.errors import CadrikaError
 from cadrika.core.model import (
     AudioStream,
+    Grid,
     Media,
     MediaFile,
     Member,
@@ -34,17 +35,26 @@ def probe(path: Path) -> Media:
     if "video" not in streams:
         raise CadrikaError("no_picture", f"{path.name} has no picture")
     video, audio = streams["video"], streams.get("audio")
+    duration = int(Fraction(found["format"]["duration"]) * time.TICKS)
+    declared = Fraction(video["avg_frame_rate"])
     return Media(
         id=new_id("media"),
         files=[MediaFile(sha256=sha256_of(path), size=path.stat().st_size, name=path.name)],
-        duration=int(Fraction(found["format"]["duration"]) * time.TICKS),
-        rate=time.nearest_rate(Fraction(video["avg_frame_rate"])),
-        video=VideoStream(codec=video["codec_name"], width=video["width"], height=video["height"]),
+        src_duration=duration,
+        grid=Grid(rate=time.nearest_rate(declared), chosen="declared", conform=False),
+        video=VideoStream(
+            codec=video["codec_name"],
+            width=video["width"],
+            height=video["height"],
+            rate=declared.as_integer_ratio(),
+            src_duration=duration,
+        ),
         audio=audio
         and AudioStream(
             codec=audio["codec_name"],
             sample_rate=int(audio["sample_rate"]),
             channels=audio["channels"],
+            src_duration=duration,
         ),
     )
 

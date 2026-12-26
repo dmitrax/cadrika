@@ -57,6 +57,20 @@ class Staged(SampleRepo):
         self.git("add", "-A")
         self.expect(self.python(GUARD, "--staged"), 0)
 
+    def test_a_listed_file_opens_no_door_for_its_neighbours(self):
+        listed = "tests/data/project_v1.json"
+        neighbours = """tests/data/project.json tests/data/project_v2.json tests/project_v1.json
+            tests/data/project_v1.json.bak data/tests/project_v1.json project_v1.json"""
+        for name in (listed, *neighbours.split()):
+            self.write(name, "{}\n")
+        self.git("add", "-A")
+        done = self.python(GUARD, "--staged")
+        self.expect(done, 1)
+        self.assertNotIn(f"guard: {listed}:", done.stderr)
+        for name in neighbours.split():
+            with self.subTest(name):
+                self.assertIn(f"guard: {name}: not code", done.stderr)
+
     def test_binary_under_a_code_name(self):
         self.staged("src/a.py", b"\0\1", 1, "binary data")
 
@@ -83,11 +97,11 @@ class Staged(SampleRepo):
         empty = "CYRILLIC_DATA_FILES: frozenset[str] = frozenset()"
         self.assertIn(empty, source)
         patched = self.temp / "guard.py"
-        no_files = "LISTED_FILES: frozenset[str] = frozenset()"
-        self.assertIn(no_files, source)
+        files = "LISTED_FILES: frozenset[str] = frozenset(\n    ["
+        self.assertIn(files, source)
         listed = f"frozenset({names!r})"
         source = source.replace(empty, f"CYRILLIC_DATA_FILES = {listed}")
-        source = source.replace(no_files, f"LISTED_FILES = {listed}")
+        source = source.replace(files, f"{files}\n        *{names!r},")
         patched.write_text(source, encoding="utf-8")
         self.write(names[0], CYRILLIC)
         self.git("add", "-A")

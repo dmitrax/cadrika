@@ -55,7 +55,12 @@ KINDS = {
     "tools": {".py"},
 }
 # Single files of any other kind the engine itself needs, by full path: a font, a word list.
-LISTED_FILES: frozenset[str] = frozenset()
+LISTED_FILES: frozenset[str] = frozenset(
+    [
+        # A project of schema version 1 as it was written then: synthetic, never regenerated.
+        "tests/data/project_v1.json",
+    ]
+)
 
 MAX_BYTES = 1_000_000
 NEVER_TRACKED = frozenset({"CLAUDE.md", "CLAUDE.local.md"})

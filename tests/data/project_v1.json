@@ -1,0 +1,347 @@
+{
+ "approvals": {
+  "approval_1": {
+   "at": "2026-12-26T10:00:00Z",
+   "by": {
+    "kind": "human",
+    "name": "editor"
+   },
+   "channel": "cli",
+   "decision": "approved",
+   "id": "approval_1",
+   "method": "v1",
+   "revision": 6,
+   "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+   "subject_id": "person_1"
+  }
+ },
+ "clips": {
+  "clip_a": {
+   "anchor": null,
+   "enabled": true,
+   "id": "clip_a",
+   "link_id": null,
+   "meta": {},
+   "origin_id": null,
+   "out_frames": 90,
+   "recording_id": "rec_solo",
+   "src_audio_shift": 0,
+   "src_in": 0
+  },
+  "clip_b": {
+   "anchor": null,
+   "enabled": false,
+   "id": "clip_b",
+   "link_id": "link_1",
+   "meta": {
+    "take": 2
+   },
+   "origin_id": "clip_a",
+   "out_frames": 60,
+   "recording_id": "rec_solo",
+   "src_audio_shift": -35,
+   "src_in": 1601600
+  },
+  "clip_mus": {
+   "anchor": {
+    "clip_id": "clip_a",
+    "kind": "clip",
+    "out_offset": 15
+   },
+   "enabled": true,
+   "id": "clip_mus",
+   "link_id": null,
+   "meta": {},
+   "origin_id": null,
+   "out_frames": 30,
+   "recording_id": "rec_call",
+   "src_audio_shift": 0,
+   "src_in": 0
+  },
+  "clip_over": {
+   "anchor": {
+    "kind": "recording",
+    "recording_id": "rec_solo",
+    "src_at": 80080
+   },
+   "enabled": true,
+   "id": "clip_over",
+   "link_id": null,
+   "meta": {},
+   "origin_id": null,
+   "out_frames": 30,
+   "recording_id": "rec_call",
+   "src_audio_shift": 0,
+   "src_in": 8008
+  }
+ },
+ "comments": {
+  "comment_1": {
+   "accepted_by": null,
+   "at": "2026-12-26T10:00:00Z",
+   "author": {
+    "kind": "human",
+    "name": "editor"
+   },
+   "channel": "cli",
+   "handed_until": "2026-12-26T11:00:00Z",
+   "id": "comment_1",
+   "recording_id": "rec_solo",
+   "src_in": 240000,
+   "src_out": 480000,
+   "state": "handed",
+   "text": "shorter here"
+  },
+  "comment_2": {
+   "accepted_by": {
+    "kind": "human",
+    "name": "editor"
+   },
+   "at": "2026-12-26T10:00:00Z",
+   "author": {
+    "kind": "agent",
+    "name": "helper"
+   },
+   "channel": "cli",
+   "handed_until": null,
+   "id": "comment_2",
+   "recording_id": "rec_solo",
+   "src_in": 960000,
+   "src_out": null,
+   "state": "accepted",
+   "text": "a better take"
+  }
+ },
+ "cuts": {
+  "cut_mute": {
+   "edge": "manual",
+   "id": "cut_mute",
+   "kind": "mute_one",
+   "manual_edge": true,
+   "media_id": "media_guest",
+   "reason": "a cough over the answer",
+   "recording_id": "rec_call",
+   "sheet_id": "sheet_main",
+   "src_asked_in": 480000,
+   "src_asked_out": 720000,
+   "src_in": 480000,
+   "src_out": 720000,
+   "state": "proposed",
+   "words": null
+  },
+  "cut_pause": {
+   "edge": "pause",
+   "id": "cut_pause",
+   "kind": "cut_all",
+   "manual_edge": false,
+   "media_id": null,
+   "reason": "a long pause",
+   "recording_id": "rec_solo",
+   "sheet_id": "sheet_main",
+   "src_asked_in": 720000,
+   "src_asked_out": 1600000,
+   "src_in": 720720,
+   "src_out": 1601600,
+   "state": "applied",
+   "words": {
+    "first": 4,
+    "last": 6,
+    "transcript_id": "text_1"
+   }
+  }
+ },
+ "id": "project_sample",
+ "media": {
+  "media_guest": {
+   "audio": null,
+   "files": [
+    {
+     "name": "guest.mp4",
+     "path": null,
+     "role": "original",
+     "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+     "size": 500
+    }
+   ],
+   "grid": {
+    "chosen": "declared",
+    "conform": false,
+    "rate": [
+     30000,
+     1001
+    ]
+   },
+   "id": "media_guest",
+   "meta": {},
+   "src_duration": 12000000,
+   "video": {
+    "codec": "vp9",
+    "height": 360,
+    "rate": null,
+    "src_duration": 12000000,
+    "src_longest_gap": 0,
+    "src_start": 0,
+    "width": 640
+   }
+  },
+  "media_screen": {
+   "audio": {
+    "channels": 2,
+    "codec": "aac",
+    "sample_rate": 44100,
+    "src_duration": 14400000,
+    "src_start": 0
+   },
+   "files": [
+    {
+     "name": "screen.mp4",
+     "path": "raw/screen.mp4",
+     "role": "original",
+     "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+     "size": 1000
+    },
+    {
+     "name": "screen-small.mp4",
+     "path": null,
+     "role": "proxy",
+     "sha256": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+     "size": 10
+    }
+   ],
+   "grid": {
+    "chosen": "nearest",
+    "conform": true,
+    "rate": [
+     30000,
+     1001
+    ]
+   },
+   "id": "media_screen",
+   "meta": {
+    "device": "synthetic"
+   },
+   "src_duration": 14400000,
+   "video": {
+    "codec": "h264",
+    "height": 1080,
+    "rate": [
+     45457,
+     1978
+    ],
+    "src_duration": 14160000,
+    "src_longest_gap": 408000,
+    "src_start": 8008,
+    "width": 1920
+   }
+  }
+ },
+ "name": "sample",
+ "participants": {
+  "person_1": {
+   "caption": "host",
+   "id": "person_1",
+   "name": "Speaker one",
+   "state": "confirmed"
+  },
+  "person_2": {
+   "caption": "",
+   "id": "person_2",
+   "name": "Speaker two",
+   "state": "proposed"
+  }
+ },
+ "protected": {
+  "keep_1": {
+   "id": "keep_1",
+   "reason": "a silence that is meant",
+   "recording_id": "rec_solo",
+   "src_in": 0,
+   "src_out": 240000
+  }
+ },
+ "recordings": {
+  "rec_call": {
+   "id": "rec_call",
+   "members": [
+    {
+     "media_id": "media_screen",
+     "src_offset": 0
+    },
+    {
+     "media_id": "media_guest",
+     "src_offset": 480000
+    }
+   ],
+   "name": "call"
+  },
+  "rec_solo": {
+   "id": "rec_solo",
+   "members": [
+    {
+     "media_id": "media_screen",
+     "src_offset": 0
+    }
+   ],
+   "name": "solo"
+  }
+ },
+ "revision": 7,
+ "schema_version": 1,
+ "sheets": {
+  "sheet_main": {
+   "canvas": {
+    "height": 1080,
+    "width": 1920
+   },
+   "id": "sheet_main",
+   "main": [
+    "clip_b",
+    "clip_a"
+   ],
+   "meta": {
+    "note": "synthetic"
+   },
+   "name": "main",
+   "rate": [
+    30000,
+    1001
+   ],
+   "tracks": [
+    {
+     "clips": [
+      "clip_over"
+     ],
+     "enabled": true,
+     "id": "track_over",
+     "kind": "overlay"
+    },
+    {
+     "clips": [
+      "clip_mus"
+     ],
+     "enabled": false,
+     "id": "track_music",
+     "kind": "audio"
+    }
+   ]
+  },
+  "sheet_short": {
+   "canvas": null,
+   "id": "sheet_short",
+   "main": [],
+   "meta": {},
+   "name": "short",
+   "rate": null,
+   "tracks": []
+  }
+ },
+ "transcripts": {
+  "text_1": {
+   "engine": "synthetic 1",
+   "id": "text_1",
+   "media_id": "media_screen",
+   "path": "transcripts/text_1.json",
+   "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  }
+ }
+}

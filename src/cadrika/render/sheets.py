@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
 
+from cadrika.core.checks import require_renderable
 from cadrika.core.errors import CadrikaError
 from cadrika.core.model import Media, Project, Sheet
 from cadrika.core.sheets import only
@@ -29,8 +30,7 @@ class Start(Arguments):
 
 
 def plan(project: Project, sheet: Sheet, sources: Sources) -> list[Segment]:
-    if sheet.rate is None or sheet.canvas is None:
-        raise CadrikaError("empty_sheet", "the sheet has no clips")
+    require_renderable(project, sheet)
     found: dict[str, Source] = {}
     planned, start = [], 0
     for clip in (project.clips[key] for key in sheet.main):

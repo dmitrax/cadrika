@@ -22,4 +22,6 @@ def test_errors_are_answers(cadrika):
     assert cadrika("project.create", name="demo")["error"]["code"] == "project_exists"
     assert cadrika("media.add", path="nowhere.mp4")["error"]["code"] == "no_file"
     assert cadrika("media.add")["error"]["details"][0]["argument"] == "path"
-    assert cadrika("render.start")["error"]["code"] == "empty_sheet"
+    refused = cadrika("render.start")["error"]
+    assert refused["code"] == "not_renderable"
+    assert refused["details"][0]["code"] == "empty_sheet"

@@ -2,7 +2,7 @@
 
 from cadrika.core import time
 from cadrika.core.errors import CadrikaError
-from cadrika.core.model import Canvas, Clip, Project, Recording, Sheet, new_id
+from cadrika.core.model import Canvas, Clip, Project, Sheet, new_id, recording_length
 from cadrika.core.tools import Arguments, Module, Tool
 
 
@@ -17,12 +17,6 @@ def only[T](entities: dict[str, T], wanted: str | None, kind: str) -> T:
     return next(iter(entities.values()))
 
 
-def recording_length(project: Project, recording: Recording) -> int:
-    return max(
-        project.media[member.media_id].duration + member.offset for member in recording.members
-    )
-
-
 class Append(Arguments):
     src_in: str = "0"
     src_out: str | None = None
@@ -35,7 +29,7 @@ def append(project: Project, arguments: Append) -> dict:
     sheet: Sheet = only(project.sheets, arguments.sheet, "sheet")
     media = project.media[recording.members[0].media_id]
     if sheet.rate is None:
-        sheet.rate = media.rate
+        sheet.rate = media.grid.rate
         sheet.canvas = Canvas(width=media.video.width, height=media.video.height)
     frame = time.frame_ticks(sheet.rate)
     length = recording_length(project, recording)

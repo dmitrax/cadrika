@@ -24,7 +24,7 @@ RATES: tuple[Rate, ...] = (
     (60, 1),
 )
 
-CLOCK = re.compile(r"(?:(?:(\d+):)?(\d{1,2}):)?(\d+(?:\.\d+)?)")
+CLOCK = re.compile(r"(?:(?:(\d+):)?(\d{1,2}):)?(\d+(?:\.\d+)?)", re.ASCII)
 
 
 def half_up(value: Fraction) -> int:
@@ -71,7 +71,7 @@ def ticks_to_seconds(ticks: int) -> Fraction:
 
 def parse_clock(text: str) -> int:
     """`62.5`, `1:02.5`, `0:01:02.5` or `15000000t` to ticks, exactly or half up."""
-    if re.fullmatch(r"\d+t", text):
+    if re.fullmatch(r"[0-9]+t", text):
         return int(text[:-1])
     match = CLOCK.fullmatch(text)
     if match is None:
