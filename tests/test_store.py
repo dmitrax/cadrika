@@ -514,6 +514,23 @@ def test_an_upgrade_keeps_the_old_file_and_closes_the_journal(folder, next_versi
     assert folder.journal.header["reason"] == "upgraded"
 
 
+def test_an_edit_lost_from_the_file_survives_the_upgrade(folder, next_version, monkeypatch):
+    """The old program died between the journal and the file, the new one opens the project."""
+    with monkeypatch.context() as patch, pytest.raises(Crash):
+        crash_at(patch, "after the line")
+        folder.commit(rename("last words"), Call("test"))
+    assert b"last words" not in folder.file.read_bytes()
+    next_version()
+    # Sections a later version adds are not in an old file.
+    monkeypatch.setattr(changes, "SECTIONS", (*changes.SECTIONS, "section_of_the_next_version"))
+    assert again(folder).load().participants["person_2"].name == "last words"
+    project = again(folder)._open()
+    assert (project.name, project.participants["person_2"].name) == (
+        *("sample upgraded", "last words"),
+    )
+    assert b"last words" in (folder.path / "project.pre-v1.json").read_bytes()
+
+
 def test_no_copy_no_upgrade(folder, next_version, monkeypatch):
     old = folder.file.read_bytes()
     next_version()

@@ -15,7 +15,9 @@ Change = dict
 
 def _entities(raw: dict, sections: tuple[str, ...]) -> dict[str, dict]:
     flat = {
-        f"{section}/{key}": entity for section in sections for key, entity in raw[section].items()
+        f"{section}/{key}": entity
+        for section in sections
+        for key, entity in raw.get(section, {}).items()
     }
     for key, sheet in raw["sheets"].items():
         flat[f"sheets/{key}"] = {name: value for name, value in sheet.items() if name != "main"}
@@ -95,7 +97,8 @@ def _conflict(where: str) -> CadrikaError:
 
 def apply(raw: dict, change: Change) -> dict:
     """A new project with the change made, or a refusal that names what is in the way."""
-    result = raw | {section: dict(raw[section]) for section in SECTIONS}
+    # An old file may lack the sections of later versions, and it is not for us to add them.
+    result = raw | {section: dict(raw[section]) for section in SECTIONS if section in raw}
     current = _entities(raw, SECTIONS)
     for key, (before, _after) in change["entities"].items():
         if current.get(key) != before:

@@ -79,8 +79,14 @@ def _validate(raw: dict) -> Project:
         raise CadrikaError("wrong_project", "the file breaks the schema", details=details) from None
 
 
+def _is_old(raw: dict) -> bool:
+    return raw["schema_version"] <= len(STEPS)
+
+
 def _normal(raw: dict) -> dict:
-    return _raw(_validate(raw))
+    """With everything the file left out filled in. A file of an older version was written by a
+    program, whole, and the models of this version do not fit it."""
+    return raw if _is_old(raw) else _raw(_validate(raw))
 
 
 def parse(data: bytes) -> Project:
@@ -117,8 +123,7 @@ class ProjectFolder:
             self.journal.read()
             settled = journal.settle(raw, _sha256(data), self.journal, _normal)
             if settled is not None:
-                raw = settled
-                break
+                return _validate(upgrade(settled))
         return _validate(upgrade(raw))
 
     # --- writing ---------------------------------------------------------------------------
@@ -170,17 +175,21 @@ class ProjectFolder:
         self.notices = []
         data = self._bytes()
         raw = _decode(data)
-        old = raw["schema_version"] <= len(STEPS)
         if not self.journal.path.exists():
-            return self._begin_again(data, raw, "upgraded" if old else "found without a journal")
+            reason = "upgraded" if _is_old(raw) else "found without a journal"
+            return self._begin_again(data, raw, reason)
         self.journal.read()
         self.journal.drop_torn()
         settled = journal.settle(raw, _sha256(data), self.journal, _normal)
-        if settled is raw:
-            return self._begin_again(data, raw, "upgraded") if old else _validate(raw)
-        if settled is not None and _sha256(_encode(settled)) == self.journal.last["sha256"]:
-            files.write_atomic(self.file, _encode(settled))
-            return _validate(settled)
+        if settled is not None and settled is not raw:
+            follows = _encode(settled)
+            if _sha256(follows) == self.journal.last["sha256"]:
+                files.write_atomic(self.file, follows)
+                data, raw = follows, settled
+            else:
+                settled = None
+        if settled is not None:
+            return self._begin_again(data, raw, "upgraded") if _is_old(raw) else _validate(raw)
         self.notices.append(
             {
                 "code": "changed_outside",
@@ -194,7 +203,7 @@ class ProjectFolder:
     def _begin_again(self, data: bytes, raw: dict, reason: str) -> Project:
         """Close the journal, keep it, and start another from the project as it is now."""
         project = _validate(upgrade(raw))
-        if raw["schema_version"] <= len(STEPS):
+        if _is_old(raw):
             self._keep_old(data, raw["schema_version"])
         if self.journal.path.exists():
             lines = [self.journal.header, *self.journal.entries]
