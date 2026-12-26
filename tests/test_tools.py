@@ -1,8 +1,10 @@
 """Only a build with the right sum is installed. The network is a local folder here."""
 
 import hashlib
+import http.server
 import io
 import tarfile
+import threading
 import zipfile
 
 import pytest
@@ -112,6 +114,31 @@ def test_vendor_is_gone(pin, tmp_path):
         tools.install()
     assert caught.value.code == "download_failed"
     assert "--source" in caught.value.hint
+
+
+@pytest.mark.parametrize(("status", "asked"), [(403, 1), (503, tools.ATTEMPTS)])
+def test_a_refusal_is_not_repeated(pin, monkeypatch, status, asked):
+    names = []
+
+    class Vendor(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            names.append(self.headers["User-Agent"])
+            self.send_error(status)
+
+        def log_message(self, *_args):
+            pass
+
+    pin()
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Vendor) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        archive = manifest.Archive(f"http://127.0.0.1:{server.server_port}/x", 1, "0", NAMES)
+        build = manifest.Build("sample", (archive,), None)
+        monkeypatch.setattr(tools, "pinned_build", lambda: build)
+        with pytest.raises(CadrikaError) as caught:
+            tools.install()
+        server.shutdown()
+    assert names == ["ffmpeg-installer/1.0"] * asked
+    assert caught.value.retryable is (status == 503)
 
 
 def test_every_build_is_whole():

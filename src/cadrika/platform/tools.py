@@ -21,6 +21,8 @@ from cadrika.platform import paths, process
 from cadrika.platform.manifest import BUILDS, Archive, Build
 
 ATTEMPTS = 3
+# One of the vendors invites scripts but answers 403 to the name urllib gives itself.
+CLIENT = {"User-Agent": "ffmpeg-installer/1.0"}
 INSTALL = "run ffmpeg.install"
 
 
@@ -110,21 +112,23 @@ def checked_tools() -> Tools:
 
 
 def _download(archive: Archive, target: Path) -> None:
+    request = urllib.request.Request(archive.url, headers=CLIENT)
     for attempt in range(1, ATTEMPTS + 1):
         try:
             with (
-                urllib.request.urlopen(archive.url, timeout=60) as data,
+                urllib.request.urlopen(request, timeout=60) as data,
                 open(target, "wb") as file,
             ):
                 shutil.copyfileobj(data, file, 1 << 20)
             return
         except (urllib.error.URLError, OSError) as error:
-            if attempt == ATTEMPTS:
+            refused = isinstance(error, urllib.error.HTTPError) and error.code < 500
+            if refused or attempt == ATTEMPTS:
                 raise CadrikaError(
                     "download_failed",
                     f"{archive.url}: {error}",
                     hint="install from a folder with the archives: ffmpeg.install --source DIR",
-                    retryable=True,
+                    retryable=not refused,
                 ) from error
 
 
