@@ -296,6 +296,7 @@ def test_a_file_is_replaced_while_others_read_it(folder):
             with open(folder.file, "rb") as file:
                 seen.append(json.loads(file.read())["revision"])
                 time.sleep(0.002)
+            time.sleep(0.01)
 
     readers = [threading.Thread(target=read) for _ in range(3)]
     for reader in readers:
@@ -310,6 +311,22 @@ def test_a_file_is_replaced_while_others_read_it(folder):
             reader.join()
     assert folder.load().revision == 37
     assert seen
+
+
+def test_a_file_held_open_all_the_time_loses_no_edit(folder, monkeypatch):
+    """Windows cannot replace it at all, so the file follows as soon as it is free."""
+    monkeypatch.setattr(files, "BUSY_SECONDS", 0.1)
+    with open(folder.file, "rb"):
+        answer = folder.commit(rename("held"), Call("test"))
+        assert answer["changed"] is True
+        assert [note["code"] for note in answer["warnings"]] in ([], ["file_is_behind"])
+        assert again(folder).load().participants["person_2"].name == "held"
+    answer = again(folder).commit(rename("free"), Call("test"))
+    assert (answer["revision"], answer["warnings"]) == (9, [])
+    assert b'"free"' in folder.file.read_bytes()
+    folder.undo(Call("undo"))
+    folder.undo(Call("undo"))
+    assert content(folder.load()) == content(sample())
 
 
 # --- crashes ----------------------------------------------------------------------------------

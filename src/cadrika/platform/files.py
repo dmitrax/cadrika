@@ -29,7 +29,8 @@ def _patiently(action, *arguments) -> None:
             if time.monotonic() >= deadline:
                 raise
         time.sleep(pause)
-        pause = min(pause * 2, 0.2)
+        # Short pauses to the end: a file that is read again and again is free for moments.
+        pause = min(pause * 2, 0.02)
 
 
 def replace(source: Path, target: Path) -> None:
