@@ -49,6 +49,17 @@ def inspect(path: Path) -> Contents:
     )
 
 
+def count(path: Path) -> int:
+    """Frames of the first picture, counted."""
+    found = ffprobe(
+        [
+            *("-select_streams", "v:0", "-count_packets"),
+            *("-show_entries", "stream=nb_read_packets", path),
+        ]
+    )
+    return int(found["streams"][0]["nb_read_packets"])
+
+
 def verify(path: Path, frames: int, samples: int, slack: int = 0) -> Contents:
     """`slack` samples too many are the tail of the last AAC packet, never of PCM."""
     found = inspect(path)

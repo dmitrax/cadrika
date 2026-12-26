@@ -73,7 +73,22 @@ def test_nothing_is_left_beside_the_segments(three):
     assert kinds == [".json"] * 3 + [".mov"] * 3
 
 
-def test_a_lost_source_fails_the_render_and_leaves_no_film(cadrika, films, tmp_path):
+def test_a_failed_segment_leaves_its_graph_in_the_answer_and_no_film(
+    cadrika, three, tmp_path, monkeypatch
+):
+    graph = segments.graph
+    monkeypatch.setattr(
+        segments, "graph", lambda segment: graph(segment).replace("end_frame=30", "end_frame=29")
+    )
+    answer = cadrika("render.start")
+    assert answer["error"]["code"] == "bad_segment"
+    assert "29 frames, not 30" in answer["error"]["message"]
+    assert "end_frame=29" in answer["error"]["details"][0]["graph"]
+    assert not list((tmp_path / "project" / "renders").glob("*"))
+    assert not [path for path in cache.folder().rglob("*") if path.is_file()]
+
+
+def test_a_changed_original_is_not_rendered(cadrika, films, tmp_path):
     film = tmp_path / "film.mp4"
     film.write_bytes(films().read_bytes())
     cadrika("project.create", name="demo")
@@ -81,10 +96,8 @@ def test_a_lost_source_fails_the_render_and_leaves_no_film(cadrika, films, tmp_p
     cadrika("sheet.append", src_in=3, src_out=5)
     film.write_bytes(film.read_bytes()[: film.stat().st_size // 2])
     answer = cadrika("render.start")
-    assert not answer["ok"]
-    assert "graph" in answer["error"]["details"][0]
-    assert not list((tmp_path / "project" / "renders").glob("*"))
-    assert not list(cache.folder().rglob("*.graph"))
+    assert answer["error"]["code"] == "media_missing"
+    assert "media.locate" in answer["error"]["hint"]
 
 
 def test_the_oldest_go_first_and_the_used_stay(home):

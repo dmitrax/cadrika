@@ -7,7 +7,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
-from cadrika.core.model import Media, Project
+from cadrika.core.model import Project
 
 
 class Arguments(BaseModel):
@@ -52,13 +52,11 @@ class Module:
 
 @dataclass(frozen=True)
 class Source:
-    """The files a render reads for one media: a constant grid and sound at 48 kHz."""
+    """The files a render reads for one media: a constant grid and sound at 48 kHz.
 
-    media: Media
+    `identity` names their content the same way on every machine, whatever the paths.
+    """
+
+    identity: str
     video: Path
     audio: Path | None
-
-    @property
-    def identity(self) -> str:
-        """The same bytes on every machine, whatever the path."""
-        return self.media.files[0].sha256

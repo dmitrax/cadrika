@@ -38,18 +38,15 @@ class Segment:
         )
 
 
-def timescale(rate: Rate) -> int:
-    """Ticks per second of the picture. One tick a frame would be too coarse for 30/1."""
-    return rate[0] if rate[1] > 1 else rate[0] * 1000
-
-
 def graph(segment: Segment) -> str:
-    scale = timescale(segment.rate)
+    scale = time.timescale(segment.rate)
     step = scale * segment.rate[1] // segment.rate[0]
     width, height = segment.canvas.width, segment.canvas.height
     picture = (
-        f"[0:v:0]trim=end_frame={segment.clip.out_frames},"
+        f"[0:V:0]trim=end_frame={segment.clip.out_frames},"
         f"settb=1/{scale},setpts=N*{step},"
+        # Square pixels first, or a stretched picture stays stretched.
+        f"scale=iw*sar:ih,"
         f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
         f"pad={width}:{height}:-1:-1,setsar=1,format=yuv420p[v]"
     )
@@ -89,7 +86,7 @@ def encoding(rate: Rate) -> list[str]:
     return [
         *("-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"),
         *("-g", str(gop), "-flags", "+cgop", "-threads", "2"),
-        *("-fps_mode", "passthrough", "-video_track_timescale", str(timescale(rate))),
+        *("-fps_mode", "passthrough", "-video_track_timescale", str(time.timescale(rate))),
         *("-c:a", "pcm_s16le", "-ar", str(time.SAMPLE_RATE)),
     ]
 

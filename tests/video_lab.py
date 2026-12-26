@@ -7,6 +7,7 @@ frame, which a count does not.
 
 import subprocess
 from array import array
+from fractions import Fraction
 from pathlib import Path
 
 from cadrika.platform.tools import find_tools
@@ -22,16 +23,35 @@ def run(command: list) -> bytes:
     return done.stdout
 
 
-def numbered(path: Path, rate: str, seconds: int) -> Path:
-    """Numbered frames beside white noise, with B-frames and a key frame every 60."""
+def numbered(
+    path: Path,
+    rate: str = "30",
+    seconds: int = 6,
+    *,
+    drop: str = "",
+    picture_at: float = 0,
+    sound_at: float = 0,
+    sound: str = "stereo",
+    extra: tuple = (),
+) -> Path:
+    """Numbered frames beside white noise, with B-frames and a key frame every 60.
+
+    `drop` is a condition on `n`: those frames are missing, and the one before them is held.
+    """
+    bars = f"{BARS},select='not({drop})'" if drop else BARS
+    command = [
+        *(*FFMPEG, "-itsoffset", str(picture_at)),
+        *("-f", "lavfi", "-i", f"color=black:s={WIDTH}x{HEIGHT}:r={rate}:d={seconds}"),
+    ]
+    if sound:
+        noise = f"anoisesrc=r=48000:d={seconds}:a=0.3:seed=7,aformat=channel_layouts={sound}"
+        command += ["-itsoffset", str(sound_at), "-f", "lavfi", "-i", noise]
     run(
         [
-            *FFMPEG,
-            *("-f", "lavfi", "-i", f"color=black:s={WIDTH}x{HEIGHT}:r={rate}:d={seconds}"),
-            *("-f", "lavfi", "-i", f"anoisesrc=r=48000:d={seconds}:a=0.3:seed=7"),
-            *("-vf", BARS, "-c:v", "libx264", "-preset", "veryfast", "-crf", "12"),
+            *(*command, "-vf", bars, "-fps_mode", "passthrough"),
+            *("-c:v", "libx264", "-preset", "veryfast", "-crf", "12"),
             *("-g", "60", "-bf", "3", "-pix_fmt", "yuv420p", "-threads", "2"),
-            *("-c:a", "aac", "-aac_coder", "fast", "-b:a", "128k", path),
+            *("-c:a", "aac", "-aac_coder", "fast", "-b:a", "128k", *extra, path),
         ]
     )
     return path
@@ -53,6 +73,35 @@ def numbers(path: Path) -> list[int]:
 
 
 def samples(path: Path) -> array:
-    """The sound as 16-bit stereo at 48 kHz, interleaved."""
-    raw = run([*FFMPEG, "-i", path, "-map", "0:a:0", "-ac", "2", "-f", "s16le", "-"])
+    """The left channel as 16-bit samples at 48 kHz."""
+    raw = run(
+        [
+            *(*FFMPEG, "-i", path, "-map", "0:a:0"),
+            *("-af", "aformat=channel_layouts=stereo,pan=mono|c0=c0"),
+            *("-ar", "48000", "-f", "s16le", "-"),
+        ]
+    )
     return array("h", raw)
+
+
+def stamps(path: Path) -> list[Fraction]:
+    """When the frames are shown, exactly as the file has it."""
+    found = run(
+        [
+            *(find_tools().ffprobe, "-v", "error", "-select_streams", "v:0"),
+            *("-show_entries", "stream=time_base:packet=pts", "-of", "default=nk=1:nw=1", path),
+        ]
+    ).split()
+    base = Fraction(found[-1].decode())
+    return sorted(int(stamp) * base for stamp in found[:-1])
+
+
+def lag(expected: array, actual: array, at: int, reach: int = 480, window: int = 400) -> int:
+    """By how many samples `actual` is late at this place, found by the best match."""
+
+    def distance(shift: int) -> int:
+        return sum(
+            abs(expected[at + step] - actual[at + step + shift]) for step in range(0, window, 3)
+        )
+
+    return min(range(-reach, reach + 1), key=distance)

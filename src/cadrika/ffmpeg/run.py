@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 from cadrika.core.errors import CadrikaError
+from cadrika.core.tools import JobContext
 from cadrika.platform import process
 from cadrika.platform.tools import checked_tools
 
@@ -32,6 +33,11 @@ class Monitor:
     progress: Callable[[int], None] = lambda _value: None
     cancelled: Callable[[], bool] = lambda: False
     started: Callable[[int], None] = lambda _pid: None
+
+    @classmethod
+    def of(cls, context: JobContext) -> Monitor:
+        """For work whose length is not known: it can be stopped, and that is all."""
+        return cls(cancelled=context.cancelled, started=context.started)
 
 
 SILENT = Monitor()
@@ -93,8 +99,17 @@ def ffmpeg(
         )
 
 
-def ffprobe(arguments: list[str | Path]) -> dict:
-    done = process.run([checked_tools().ffprobe, "-v", "error", "-of", "json", *arguments])
+def _ffprobe(form: str, arguments: list[str | Path]) -> bytes:
+    done = process.run([checked_tools().ffprobe, "-v", "error", "-of", form, *arguments])
     if done.code:
         raise CadrikaError("unreadable_media", f"ffprobe: {done.err.strip()[-2000:]}")
-    return json.loads(done.out)
+    return done.out
+
+
+def ffprobe(arguments: list[str | Path]) -> dict:
+    return json.loads(_ffprobe("json", arguments))
+
+
+def ffprobe_lines(arguments: list[str | Path]) -> list[str]:
+    """For hundreds of thousands of packets: one line each, fields after commas."""
+    return _ffprobe("csv=p=0", arguments).decode().split()

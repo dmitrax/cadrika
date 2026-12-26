@@ -49,7 +49,20 @@ def frame_ticks(rate: Rate) -> int:
 
 
 def nearest_rate(rate: Fraction) -> Rate:
+    """The grid for a file at any other rate: one that keeps every frame evenly, when there is
+    one (15 goes on 30, 120 on 60), or else the nearest."""
+    for times in (1, 2, 3, 4, 5):
+        for allowed in RATES:
+            for even in (rate * times, rate / times):
+                if abs(Fraction(*allowed) / even - 1) < Fraction(1, 5000):
+                    return allowed
     return min(RATES, key=lambda allowed: abs(Fraction(*allowed) - rate))
+
+
+def timescale(rate: Rate) -> int:
+    """Units of a second for the picture in a file, a whole number of them in each frame. One
+    unit a frame would be too coarse for 30/1."""
+    return rate[0] if rate[1] > 1 else rate[0] * 1000
 
 
 def frame_to_sample(frame: int, rate: Rate) -> int:

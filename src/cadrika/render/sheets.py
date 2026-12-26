@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
 
+from cadrika.core import time
 from cadrika.core.checks import require_renderable
 from cadrika.core.errors import CadrikaError
 from cadrika.core.model import Media, Project, Sheet
@@ -19,7 +20,7 @@ from cadrika.platform.files import replacing
 from cadrika.render import cache, segments
 from cadrika.render.segments import Segment
 
-Sources = Callable[[Media], Source]
+Sources = Callable[[Media, Path, Monitor], Source]
 
 # Samples of one AAC packet; the encoder adds its delay in front and fills the last packet.
 AAC_PACKET = 1024
@@ -29,7 +30,7 @@ class Start(Arguments):
     sheet: str | None = None
 
 
-def plan(project: Project, sheet: Sheet, sources: Sources) -> list[Segment]:
+def plan(project: Project, sheet: Sheet, sources: Sources, context: JobContext) -> list[Segment]:
     require_renderable(project, sheet)
     found: dict[str, Source] = {}
     planned, start = [], 0
@@ -38,7 +39,7 @@ def plan(project: Project, sheet: Sheet, sources: Sources) -> list[Segment]:
             continue
         media_id = project.recordings[clip.recording_id].members[0].media_id
         if media_id not in found:
-            found[media_id] = sources(project.media[media_id])
+            found[media_id] = sources(project.media[media_id], context.folder, Monitor.of(context))
         planned.append(Segment(found[media_id], clip, start, sheet.rate, sheet.canvas))
         start += clip.out_frames
     return planned
@@ -105,9 +106,12 @@ def join(
             [
                 *("-f", "concat", "-i", Path(listing.name)),
                 *("-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy"),
+                # The joins are placed to a microsecond, which can move a stamp by a sample. No
+                # sample is lost, so the stamps are counted anew.
+                *("-af", "asetpts=N/SR/TB"),
                 # The coder is named: with its default ffmpeg 9.1 never finishes some mono sound.
                 *("-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k", "-ac", "2"),
-                *("-video_track_timescale", str(segments.timescale(rate)), target),
+                *("-video_track_timescale", str(time.timescale(rate)), target),
             ],
             monitor=monitor,
         )
@@ -122,11 +126,11 @@ def module(sources: Sources) -> Module:
     def start(context: JobContext, arguments: Start) -> dict:
         project = context.project()
         sheet = only(project.sheets, arguments.sheet, "sheet")
-        planned = plan(project, sheet, sources)
+        planned = plan(project, sheet, sources, context)
         entries = render_all(planned, context)
         target = context.folder / "renders" / f"{sheet.id}-r{project.revision}-draft.mp4"
         with replacing(target) as temporary:
-            join(planned, entries, temporary, Monitor(cancelled=context.cancelled))
+            join(planned, entries, temporary, Monitor.of(context))
         cache.trim({entry.file for entry in entries})
         return {
             "file": str(target),
