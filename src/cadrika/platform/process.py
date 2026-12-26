@@ -10,6 +10,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+if sys.platform == "win32":
+    from cadrika.platform import _windows
+
 KEPT_LINES = 200
 
 
@@ -103,3 +106,43 @@ class Child:
         self._signal(hard=False)
         if self.wait(5) is None:
             self.kill()
+
+
+def born(pid: int) -> str | None:
+    """When a program began, in whatever form this system tells it. None when there is none.
+
+    With the number it names one program for good: numbers are used again, this pair is not.
+    """
+    if sys.platform == "win32":
+        return _windows.born(pid)
+    if sys.platform == "linux":
+        try:
+            text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        # The name in brackets may hold anything, so the fields are counted after it.
+        state, *fields = text.rpartition(")")[2].split()
+        return None if state == "Z" else fields[18]
+    done = run(["/bin/ps", "-o", "stat=,lstart=", "-p", str(pid)])
+    state, _, when = done.out.decode("utf-8", "replace").strip().partition(" ")
+    return when.strip() if when and not state.startswith("Z") else None
+
+
+def stop_orphan(pid: int, when: str) -> None:
+    """Kill a program a dead worker has left, if it is still that very one."""
+    if born(pid) != when:
+        return
+    if sys.platform == "win32":
+        _windows.kill(pid)
+    else:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(pid, signal.SIGKILL)
+
+
+def stop_politely() -> None:
+    """Let a request to end this program unwind it, so that it stops what it has started."""
+
+    def end(_number: int, _frame: object) -> None:
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, end)

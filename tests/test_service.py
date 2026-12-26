@@ -18,6 +18,8 @@ MENU = {
     "sheet.undo": ("named", True),
     "sheet.redo": ("", True),
     "tools.list": ("", False),
+    "job.get": ("job!", False),
+    "job.cancel": ("job!", False),
     "ffmpeg.install": ("source", False),
     "system.check": ("", False),
     "media.add": ("path!", True),

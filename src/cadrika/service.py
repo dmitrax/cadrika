@@ -1,7 +1,9 @@
 """The one layer every adapter talks to: a menu of tools, and one way to call them."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import replace
 from pathlib import Path
+from time import sleep
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -10,6 +12,8 @@ from cadrika.core.errors import CadrikaError
 from cadrika.core.model import Project, Sheet, new_id
 from cadrika.core.sheets import only
 from cadrika.core.tools import Arguments, Module, Tool
+from cadrika.jobs import queue
+from cadrika.jobs.worker import Handle, do_one, stop_politely, work
 from cadrika.store.folder import Call, ProjectFolder
 
 __all__ = ["CadrikaError", "Options", "Service"]
@@ -43,6 +47,10 @@ class Show(Arguments):
     cursor: int = Field(0, ge=0)
     """the number of the first clip to show, as `next` of the page before"""
     limit: int = Field(100, ge=1, le=1000)
+
+
+class Named(Arguments):
+    job: str
 
 
 class Undo(Arguments):
@@ -127,26 +135,22 @@ def _page(project: Project, sheet: Sheet, cursor: int, limit: int) -> dict:
     }
 
 
-class _Job:
-    def __init__(self, folder: ProjectFolder, call: Call) -> None:
+class _Context:
+    """`JobContext` for the tools: the project from the store, the rest from the queue."""
+
+    def __init__(self, folder: ProjectFolder, call: Call, handle: Handle) -> None:
         self.folder = folder.path
         self._folder = folder
         self._call = call
+        self.progress = handle.progress
+        self.cancelled = handle.cancelled
+        self.started = handle.started
 
     def project(self) -> Project:
         return self._folder.load()
 
     def commit(self, edit: Callable[[Project], dict]) -> dict:
         return self._folder.commit(edit, self._call)
-
-    def progress(self, done: int, total: int) -> None:
-        pass
-
-    def cancelled(self) -> bool:
-        return False
-
-    def started(self, pid: int) -> None:
-        pass
 
 
 def _read[T: BaseModel](model: type[T], values: dict, problems: list[dict]) -> T | None:
@@ -178,6 +182,14 @@ class Service:
                     changes=True,
                 ),
                 Tool(
+                    *("job.get", "How far a job is, and its answer", "system", Named),
+                    lambda asked: {"job": queue.get(asked.job).as_dict()},
+                ),
+                Tool(
+                    *("job.cancel", "Stop a job", "system", Named),
+                    lambda asked: {"job": queue.cancel(asked.job).as_dict()},
+                ),
+                Tool(
                     *("tools.list", "Every tool with its arguments", "system", Nothing),
                     lambda _asked: {"tools": self.menu()},
                 ),
@@ -198,6 +210,7 @@ class Service:
                 "summary": tool.summary,
                 "needs_project": tool.kind != "system",
                 "changes_project": tool.changes,
+                "is_job": tool.kind == "job",
                 "arguments": tool.arguments.model_json_schema(),
                 "options": Options.model_json_schema() if tool.changes else {},
             }
@@ -248,4 +261,47 @@ class Service:
             return tool.run(project.load(), asked)
         if tool.kind == "write":
             return project.commit(lambda draft: tool.run(draft, asked), call)
-        return tool.run(_Job(project, call), asked)
+        return self._start(project, tool, call, asked)
+
+    # --- long work ---------------------------------------------------------------------------
+
+    def _start(self, folder: ProjectFolder, tool: Tool, call: Call, asked: Arguments) -> dict:
+        folder.load()  # A job for no project is refused now, not later.
+        request = {
+            "arguments": asked.model_dump(mode="json"),
+            "call": {
+                name: getattr(call, name)
+                for name in ("author", "channel", "batch", "key", "expected_revision", "dry_run")
+            },
+        }
+        job = queue.start(tool.name, str(folder.path.resolve()), request, call.key)
+        return {"job": job.id, "state": job.state}
+
+    def _run(self, job: queue.Job, handle: Handle) -> dict:
+        tool = self._tools[job.tool]
+        asked = tool.arguments.model_validate(job.request["arguments"])
+        call = Call(tool=job.tool, intent=job.request["arguments"], **job.request["call"])
+        if call.key is None and not call.dry_run:
+            # Taken over after a crash, the job must not make its edit twice.
+            call = replace(call, key=job.id)
+        return tool.run(_Context(ProjectFolder(Path(job.folder)), call, handle), asked)
+
+    def finish(self, name: str) -> dict:
+        """Do this job here and now, or wait for the worker that has it."""
+        while (job := queue.get(name)).state not in queue.FINISHED:
+            try:
+                if do_one(self._run, name) is None:
+                    sleep(0.2)
+            except KeyboardInterrupt:
+                queue.cancel(name)
+                raise
+        if job.error or job.state != "done":
+            error = job.error or CadrikaError("cancelled", "stopped on request").as_dict()
+            raise CadrikaError(error.pop("code"), error.pop("message"), **error)
+        return {"job": job.id, **job.answer}
+
+    def work(self, *, until_empty: bool) -> Iterator[dict]:
+        """Do the jobs of this machine. Each one is told when it ends."""
+        stop_politely()
+        for job in work(self._run, until_empty=until_empty):
+            yield job.as_dict()

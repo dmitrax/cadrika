@@ -5,13 +5,13 @@ It knows no tool by name: the commands and their options are made from the menu 
 
 import argparse
 import json
-import sys
 import traceback
 from pathlib import Path
 
 from cadrika.service import CadrikaError, Service
 
 CHANNEL = "cli"
+WORKER = "worker"
 
 
 def _kind(schema: dict) -> str:
@@ -58,16 +58,31 @@ def parser(menu: list[dict]) -> argparse.ArgumentParser:
             command.add_argument(
                 "--project", type=Path, default=Path(), metavar="DIR", help="default: here"
             )
+        if tool["is_job"]:
+            command.add_argument(
+                "--wait", action="store_true", help="do it now and answer when it is done"
+            )
         _add(command, "argument", tool["arguments"])
         _add(command.add_argument_group("for every edit"), "option", tool["options"])
+    worker = commands.add_parser(WORKER, help="Do the jobs of the queue", allow_abbrev=False)
+    worker.add_argument("--until-empty", action="store_true", help="end when nothing is left")
     return top
+
+
+def _print(answer: dict, indent: int | None) -> None:
+    # ASCII only: a console on Windows may not be able to print the rest.
+    print(json.dumps(answer, indent=indent), flush=True)
 
 
 def main(service: Service, argv: list[str]) -> int:
     menu = service.menu()
     parsed = vars(parser(menu).parse_args(argv))
-    tool = next(tool for tool in menu if tool["name"] == parsed["tool"])
     try:
+        if parsed["tool"] == WORKER:
+            for job in service.work(until_empty=parsed["until_empty"]):
+                _print(job, None)
+            return 0
+        tool = next(tool for tool in menu if tool["name"] == parsed["tool"])
         answer = service.call(
             tool["name"],
             _chosen(parsed, "argument", tool["arguments"]),
@@ -75,7 +90,11 @@ def main(service: Service, argv: list[str]) -> int:
             folder=parsed.get("project"),
             options=_chosen(parsed, "option", tool["options"]),
         )
+        if parsed.get("wait"):
+            answer = service.finish(answer["job"])
         answer = {"ok": True, **answer}
+    except KeyboardInterrupt:
+        answer = {"ok": False, "error": CadrikaError("cancelled", "stopped by hand").as_dict()}
     except CadrikaError as error:
         answer = {"ok": False, "error": error.as_dict()}
     except Exception as error:
@@ -83,7 +102,5 @@ def main(service: Service, argv: list[str]) -> int:
         traceback.print_exc()
         unknown = CadrikaError("internal", f"{type(error).__name__}: {error}", applied=None)
         answer = {"ok": False, "error": unknown.as_dict()}
-    # ASCII only: a console on Windows may not be able to print the rest.
-    json.dump(answer, sys.stdout, indent=1)
-    print()
+    _print(answer, 1)
     return 0 if answer["ok"] else 1

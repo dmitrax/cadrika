@@ -23,12 +23,20 @@ def home(tmp_path, monkeypatch):
 def cadrika(tmp_path, capsys):
     """The command line, run in this process: a tool and its arguments in, its answer out."""
     service = app.build()
+    menu = service.menu()
+    jobs = {tool["name"] for tool in menu if tool["is_job"]}
+    of_a_project = {tool["name"] for tool in menu if tool["needs_project"]}
 
     def call(tool, **arguments):
-        words = [tool, "--project", str(tmp_path / "project")]
+        words = [tool]
+        if tool in of_a_project:
+            words += ["--project", str(tmp_path / "project")]
+        if tool in jobs:
+            arguments = {"wait": True, **arguments}
         for key, value in arguments.items():
             name = f"--{key.replace('_', '-')}"
-            words += [name] if value is True else [name, str(value)]
+            if value is not False:
+                words += [name] if value is True else [name, str(value)]
         code = cli.main(service, words)
         answer = json.loads(capsys.readouterr().out)
         assert answer["ok"] is (code == 0)

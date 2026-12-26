@@ -5,6 +5,9 @@ made again when it is missing: after a move to another machine, or when the cach
 """
 
 from pathlib import Path
+from typing import Annotated
+
+from pydantic import AfterValidator
 
 from cadrika.core import time
 from cadrika.core.errors import CadrikaError
@@ -90,12 +93,20 @@ def source(media: Media, folder: Path, monitor: Monitor) -> Source:
     )
 
 
+def _absolute(text: str) -> str:
+    """Made whole where it is asked: a worker has a folder of its own."""
+    return str(Path(text).expanduser().absolute())
+
+
+Place = Annotated[str, AfterValidator(_absolute)]
+
+
 class Add(Arguments):
-    path: str
+    path: Place
 
 
 def add(context: JobContext, arguments: Add) -> dict:
-    path = Path(arguments.path).expanduser().resolve()
+    path = Path(arguments.path).resolve()
     if not path.is_file():
         raise CadrikaError("no_file", f"no file {arguments.path}")
     monitor = Monitor.of(context)
@@ -156,12 +167,13 @@ def _answer(media: Media, recording: Recording) -> dict:
 
 
 class Locate(Arguments):
-    path: str
+    path: Place
+    """a file, or a folder to look through"""
 
 
 def locate(project: Project, arguments: Locate) -> dict:
     """Look for the files of a project by their sums, whatever their names are now."""
-    place = Path(arguments.path).expanduser().resolve()
+    place = Path(arguments.path).resolve()
     if not place.exists():
         raise CadrikaError("no_file", f"nothing at {arguments.path}")
     wanted = {media.files[0].sha256: media for media in project.media.values()}

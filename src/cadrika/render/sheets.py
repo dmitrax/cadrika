@@ -75,8 +75,13 @@ def render_all(planned: list[Segment], context: JobContext) -> list[cache.Entry]
         return entry
 
     with ThreadPoolExecutor(workers()) as pool:
-        futures = [pool.submit(one, number, segment) for number, segment in enumerate(planned)]
-        errors = [error for future in futures if (error := future.exception())]
+        try:
+            futures = [pool.submit(one, number, segment) for number, segment in enumerate(planned)]
+            errors = [error for future in futures if (error := future.exception())]
+        except BaseException:
+            # The program is asked to end: the pool waits for its threads, so they end first.
+            failed.set()
+            raise
     if errors:
         # The one that failed explains more than those it stopped.
         raise next(

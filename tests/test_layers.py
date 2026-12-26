@@ -11,15 +11,18 @@ import pytest
 import cadrika
 
 ROOT = Path(cadrika.__file__).parent
-MODULES = {"core", "platform", "ffmpeg", "store", "media", "render", "service", "adapters"}
+MODULES = {
+    *("core", "platform", "ffmpeg", "store", "jobs", "media", "render", "service", "adapters"),
+}
 ALLOWED = {
     "core": set(),
     "platform": {"core"},
     "ffmpeg": {"core", "platform"},
     "store": {"core", "platform"},
+    "jobs": {"core", "platform"},
     "media": {"core", "platform", "ffmpeg"},
     "render": {"core", "platform", "ffmpeg"},
-    "service": {"core", "store"},
+    "service": {"core", "store", "jobs"},
     "adapters": {"service"},
     "app": MODULES,
 }
