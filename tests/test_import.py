@@ -260,7 +260,7 @@ def test_what_cannot_be_taken_says_why(cadrika, tmp_path):
     text = tmp_path / "x.mp4"
     text.write_text("not a film")
     assert cadrika("media.add", path=text)["error"]["code"] == "unreadable_media"
-    assert cadrika("project.show")["project"]["media"] == {}
+    assert cadrika("project.show")["media"] == []
 
 
 # --- where the files are ----------------------------------------------------------------------

@@ -2,14 +2,13 @@
 
 from pathlib import Path
 
-from pydantic import Field
-
 from cadrika.core.tools import Arguments, Module, Tool
 from cadrika.platform import tools
 
 
 class Install(Arguments):
-    source: str | None = Field(None, description="a folder with the archives of the manifest")
+    source: str | None = None
+    """a folder with the archives of the manifest, when the vendors are not to be asked"""
 
 
 class Check(Arguments):

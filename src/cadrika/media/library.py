@@ -183,7 +183,7 @@ def locate(project: Project, arguments: Locate) -> dict:
 MODULE = Module(
     "media",
     (
-        Tool("media.add", "Bring a file into the project", "job", Add, add),
+        Tool("media.add", "Bring a file into the project", "job", Add, add, changes=True),
         Tool(
             "media.locate", "Find the files of the project on this machine", "read", Locate, locate
         ),

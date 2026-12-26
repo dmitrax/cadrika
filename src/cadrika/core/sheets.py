@@ -2,10 +2,12 @@
 
 from fractions import Fraction
 
+from pydantic import Field
+
 from cadrika.core import time
 from cadrika.core.errors import CadrikaError
 from cadrika.core.model import Canvas, Clip, Cut, Project, Sheet, new_id, recording_length
-from cadrika.core.tools import Arguments, Module, Tool
+from cadrika.core.tools import Arguments, Clock, Module, Tool
 
 
 def only[T](entities: dict[str, T], wanted: str | None, kind: str) -> T:
@@ -23,19 +25,15 @@ def only[T](entities: dict[str, T], wanted: str | None, kind: str) -> T:
     return next(iter(entities.values()))
 
 
-def _clock(name: str, text: str) -> int:
-    try:
-        return time.parse_clock(text)
-    except ValueError as error:
-        details = [{"argument": name, "problem": str(error)}]
-        raise CadrikaError("bad_arguments", f"{name}: {error}", details=details) from None
-
-
 class Append(Arguments):
-    src_in: str = "0"
-    src_out: str | None = None
+    src_in: Clock = "0"
+    """where the piece begins in the recording: 62.5, 1:02.5 or 15000000t"""
+    src_out: Clock | None = None
+    """where it ends; without it, at the end of the recording"""
     recording: str | None = None
+    """may be left out when there is only one"""
     sheet: str | None = None
+    """may be left out when there is only one"""
 
 
 def append(project: Project, arguments: Append) -> dict:
@@ -47,8 +45,8 @@ def append(project: Project, arguments: Append) -> dict:
         sheet.canvas = Canvas(width=media.video.width, height=media.video.height)
     frame = time.frame_ticks(sheet.rate)
     length = recording_length(project, recording)
-    end = length if arguments.src_out is None else _clock("src_out", arguments.src_out)
-    first = time.half_up(Fraction(_clock("src_in", arguments.src_in), frame))
+    end = length if arguments.src_out is None else time.parse_clock(arguments.src_out)
+    first = time.half_up(Fraction(time.parse_clock(arguments.src_in), frame))
     last = min(time.half_up(Fraction(end, frame)), length // frame)
     if last <= first:
         raise CadrikaError("empty_range", "the range holds no whole frame of the recording")
@@ -64,19 +62,24 @@ def append(project: Project, arguments: Append) -> dict:
 
 
 class CutOut(Arguments):
-    src_in: str
-    src_out: str
-    reason: str
+    src_in: Clock
+    """where the cut begins in the recording: 62.5, 1:02.5 or 15000000t"""
+    src_out: Clock
+    """where it ends"""
+    reason: str = Field(min_length=1)
+    """why, for whoever looks at it later"""
     recording: str | None = None
+    """may be left out when there is only one"""
     sheet: str | None = None
+    """may be left out when there is only one"""
 
 
 def cut(project: Project, arguments: CutOut) -> dict:
     """Take a range of a recording out of the sheet, wherever it is on the main track."""
     sheet: Sheet = only(project.sheets, arguments.sheet, "sheet")
     recording = only(project.recordings, arguments.recording, "recording")
-    asked_in = _clock("src_in", arguments.src_in)
-    asked_out = _clock("src_out", arguments.src_out)
+    asked_in = time.parse_clock(arguments.src_in)
+    asked_out = time.parse_clock(arguments.src_out)
     if sheet.rate is None:
         raise CadrikaError("nothing_to_cut", "the sheet has no clips")
     frame = time.frame_ticks(sheet.rate)
@@ -134,7 +137,13 @@ def cut(project: Project, arguments: CutOut) -> dict:
 MODULE = Module(
     "sheet",
     (
-        Tool("sheet.append", "Put a range of a recording at the end", "write", Append, append),
-        Tool("sheet.cut", "Take a range of a recording out of the sheet", "write", CutOut, cut),
+        Tool(
+            *("sheet.append", "Put a range of a recording at the end", "write", Append, append),
+            changes=True,
+        ),
+        Tool(
+            *("sheet.cut", "Take a range of a recording out of the sheet", "write", CutOut, cut),
+            changes=True,
+        ),
     ),
 )

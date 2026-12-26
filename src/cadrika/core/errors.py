@@ -2,6 +2,8 @@
 
 
 class CadrikaError(Exception):
+    """`applied` is None when nobody can tell."""
+
     def __init__(
         self,
         code: str,
@@ -9,7 +11,7 @@ class CadrikaError(Exception):
         *,
         hint: str = "",
         retryable: bool = False,
-        applied: bool = False,
+        applied: bool | None = False,
         details: list[dict] | None = None,
     ) -> None:
         super().__init__(message)

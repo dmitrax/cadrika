@@ -3,15 +3,25 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Annotated, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict
 
 from cadrika.core.model import Project
+from cadrika.core.time import parse_clock
+
+
+def _clock(text: str) -> str:
+    parse_clock(text)
+    return text
+
+
+# Checked with the other arguments, so that all mistakes are told at once.
+Clock = Annotated[str, AfterValidator(_clock)]
 
 
 class Arguments(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="forbid", strict=True, use_attribute_docstrings=True)
 
 
 class JobContext(Protocol):
@@ -32,16 +42,20 @@ class JobContext(Protocol):
 
 @dataclass(frozen=True)
 class Tool:
-    """`system` gets the arguments, `read` and `write` the project too, `job` a context.
+    """One entry of the menu that every adapter shows.
 
-    A `write` changes the project it is given, which is a copy, and returns its answer.
+    What `run` gets depends on the kind: `system` the arguments alone, `read` and `write` the
+    project and the arguments, `job` a context for long work. A `write` changes the project it
+    is given, which is a copy, and returns its answer: a dry run is the same call, not saved.
+    `folder` is for the service itself. `changes` says whether the project may become another.
     """
 
     name: str
     summary: str
-    kind: Literal["system", "read", "write", "job"]
+    kind: Literal["system", "read", "write", "job", "folder"]
     arguments: type[Arguments]
     run: Callable[..., dict]
+    changes: bool = False
 
 
 @dataclass(frozen=True)

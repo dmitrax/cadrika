@@ -25,12 +25,11 @@ def cadrika(tmp_path, capsys):
     service = app.build()
 
     def call(tool, **arguments):
-        words = [
-            word
-            for key, value in arguments.items()
-            for word in (f"--{key.replace('_', '-')}", str(value))
-        ]
-        code = cli.main(service, [tool, "--project", str(tmp_path / "project"), *words])
+        words = [tool, "--project", str(tmp_path / "project")]
+        for key, value in arguments.items():
+            name = f"--{key.replace('_', '-')}"
+            words += [name] if value is True else [name, str(value)]
+        code = cli.main(service, words)
         answer = json.loads(capsys.readouterr().out)
         assert answer["ok"] is (code == 0)
         return answer

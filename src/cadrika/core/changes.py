@@ -60,6 +60,15 @@ def is_empty(change: Change) -> bool:
     return not change["entities"] and not change["order"]
 
 
+def touched(change: Change) -> dict[str, list[str]]:
+    """For the answer to an edit: which entities, not their contents."""
+    found: dict[str, list[str]] = {"added": [], "changed": [], "removed": []}
+    for key, (before, after) in change["entities"].items():
+        found["added" if before is None else "removed" if after is None else "changed"].append(key)
+    found["reordered"] = [f"sheets/{key}" for key in change["order"]]
+    return found
+
+
 def undoable(change: Change) -> bool:
     """Comments and approvals are what people said. Undoing an edit does not unsay them."""
     return all(key.split("/")[0] in EDITED for key in change["entities"])

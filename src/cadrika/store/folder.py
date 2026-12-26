@@ -248,8 +248,14 @@ class ProjectFolder:
             answer, project, undoes = make(project)
             report = require_right(project)
             change = changes.difference(before, _raw(project))
-            answer = {"warnings": self.notices + report.warnings, **answer}
-            if changes.is_empty(change) or call.dry_run:
+            answer = {
+                "touched": changes.touched(change),
+                "warnings": self.notices + report.warnings,
+                **answer,
+            }
+            if call.dry_run:
+                return {"revision": before["revision"], "changed": False, "dry_run": True, **answer}
+            if changes.is_empty(change):
                 return {"revision": before["revision"], "changed": False, **answer}
             project.revision = before["revision"] + 1
             answer = {"revision": project.revision, "changed": True, **answer}
