@@ -73,15 +73,15 @@ def numbers(path: Path) -> list[int]:
 
 
 def samples(path: Path) -> array:
-    """The left channel as 16-bit samples at 48 kHz."""
+    """The left channel as 16-bit samples at 48 kHz.
+
+    The channel is taken here and not by a filter: on ARM ffmpeg turns decoded sound into whole
+    numbers by another rule than its filters do, and every other sample is one lower.
+    """
     raw = run(
-        [
-            *(*FFMPEG, "-i", path, "-map", "0:a:0"),
-            *("-af", "aformat=channel_layouts=stereo,pan=mono|c0=c0"),
-            *("-ar", "48000", "-f", "s16le", "-"),
-        ]
+        [*FFMPEG, "-i", path, "-map", "0:a:0", "-ac", "2", "-ar", "48000", "-f", "s16le", "-"]
     )
-    return array("h", raw)
+    return array("h", raw)[::2]
 
 
 def stamps(path: Path) -> list[Fraction]:
