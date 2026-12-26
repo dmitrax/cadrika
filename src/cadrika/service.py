@@ -40,6 +40,12 @@ class _Job:
     def progress(self, done: int, total: int) -> None:
         pass
 
+    def cancelled(self) -> bool:
+        return False
+
+    def started(self, pid: int) -> None:
+        pass
+
 
 class Service:
     def __init__(self, modules: Iterable[Module]) -> None:

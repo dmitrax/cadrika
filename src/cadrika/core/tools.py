@@ -25,6 +25,10 @@ class JobContext(Protocol):
 
     def progress(self, done: int, total: int) -> None: ...
 
+    def cancelled(self) -> bool: ...
+
+    def started(self, pid: int) -> None: ...
+
 
 @dataclass(frozen=True)
 class Tool:
@@ -53,3 +57,8 @@ class Source:
     media: Media
     video: Path
     audio: Path | None
+
+    @property
+    def identity(self) -> str:
+        """The same bytes on every machine, whatever the path."""
+        return self.media.files[0].sha256

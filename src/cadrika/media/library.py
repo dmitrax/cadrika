@@ -58,7 +58,10 @@ def prepare(media: Media, original: Path) -> None:
     if media.audio:
         # Cut by sample number later: entering compressed sound in the middle is not exact.
         with replacing(folder / "audio.wav") as wav:
-            ffmpeg(["-i", original, "-map", "0:a:0", "-ar", str(time.SAMPLE_RATE), wav])
+            ffmpeg(
+                ["-i", original, "-map", "0:a:0", "-ar", str(time.SAMPLE_RATE), wav],
+                counts="out_time_us",
+            )
     write_atomic(folder / "place.json", json.dumps({"path": str(original)}).encode())
 
 

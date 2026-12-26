@@ -1,5 +1,10 @@
-import pytest
+import json
 
+import pytest
+import video_lab
+
+from cadrika import app
+from cadrika.adapters import cli
 from cadrika.platform.tools import find_tools
 
 
@@ -11,3 +16,38 @@ def home(tmp_path, monkeypatch):
     """
     monkeypatch.setenv("CADRIKA_FFMPEG", str(find_tools().ffmpeg.parent))
     monkeypatch.setenv("CADRIKA_HOME", str(tmp_path / "home"))
+    return tmp_path / "home"
+
+
+@pytest.fixture
+def cadrika(tmp_path, capsys):
+    """The command line, run in this process: a tool and its arguments in, its answer out."""
+    service = app.build()
+
+    def call(tool, **arguments):
+        words = [
+            word
+            for key, value in arguments.items()
+            for word in (f"--{key.replace('_', '-')}", str(value))
+        ]
+        code = cli.main(service, [tool, "--project", str(tmp_path / "project"), *words])
+        answer = json.loads(capsys.readouterr().out)
+        assert answer["ok"] is (code == 0)
+        return answer
+
+    return call
+
+
+@pytest.fixture(scope="session")
+def films(tmp_path_factory):
+    """Numbered films by rate, made once."""
+    folder = tmp_path_factory.mktemp("films")
+    made = {}
+
+    def film(rate="30", seconds=6):
+        if (rate, seconds) not in made:
+            name = f"film-{rate.replace('/', '-')}-{seconds}.mp4"
+            made[rate, seconds] = video_lab.numbered(folder / name, rate, seconds)
+        return made[rate, seconds]
+
+    return film

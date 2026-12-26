@@ -1,0 +1,67 @@
+"""What a file really holds, whatever the exit code of the program that wrote it."""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from cadrika.core.errors import CadrikaError
+from cadrika.ffmpeg.run import ffprobe
+
+# Everything that must be equal for two segments to join without encoding. ffmpeg joins
+# unequal ones without a word, and the container then describes the first one only.
+# The frame rate is not here: a segment of one frame has none to measure.
+VIDEO = (
+    *("codec_name", "profile", "level", "width", "height", "sample_aspect_ratio", "pix_fmt"),
+    *("color_range", "color_space", "color_transfer", "color_primaries", "field_order"),
+    *("has_b_frames", "time_base", "extradata_hash"),
+)
+AUDIO = ("codec_name", "sample_fmt", "sample_rate", "channels", "channel_layout", "time_base")
+
+
+@dataclass(frozen=True)
+class Contents:
+    frames: int
+    samples: int
+    signature: dict
+
+
+def inspect(path: Path) -> Contents:
+    """The first picture and the first sound: packets counted, not read from the header."""
+    wanted = {*VIDEO, *AUDIO, "codec_type", "nb_read_packets", "start_pts", "duration_ts"}
+    streams = ffprobe(
+        [
+            *("-count_packets", "-show_data_hash", "sha256"),
+            *("-show_entries", f"stream={','.join(sorted(wanted))}", path),
+        ]
+    ).get("streams", [])
+    order = [stream["codec_type"] for stream in streams]
+    if order != ["video", "audio"]:
+        raise CadrikaError(
+            "bad_segment", f"{path.name} holds {order or 'nothing'}, not one picture and one sound"
+        )
+    video, audio = streams
+    if video.get("start_pts") != 0 or audio.get("start_pts") != 0:
+        raise CadrikaError("bad_segment", f"{path.name} does not start at zero")
+    return Contents(
+        frames=int(video["nb_read_packets"]),
+        samples=int(audio["duration_ts"]),
+        signature={f"video.{name}": video.get(name) for name in VIDEO}
+        | {f"audio.{name}": audio.get(name) for name in AUDIO},
+    )
+
+
+def verify(path: Path, frames: int, samples: int, slack: int = 0) -> Contents:
+    """`slack` samples too many are the tail of the last AAC packet, never of PCM."""
+    found = inspect(path)
+    if found.frames != frames:
+        raise CadrikaError("bad_segment", f"{path.name}: {found.frames} frames, not {frames}")
+    if not samples <= found.samples <= samples + slack:
+        raise CadrikaError("bad_segment", f"{path.name}: {found.samples} samples, not {samples}")
+    return found
+
+
+def require_equal(first: dict, other: dict, name: str) -> None:
+    different = [field for field in first if first[field] != other.get(field)]
+    if different:
+        raise CadrikaError(
+            "segments_differ", f"{name} does not join the first one: {', '.join(different)}"
+        )
