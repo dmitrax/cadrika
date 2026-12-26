@@ -145,7 +145,9 @@ def test_a_batch_is_one_step(folder):
     for name in ("a", "b", "c"):
         folder.commit(rename(name), Call("test", batch="agent-1"))
     answer = folder.undo(Call("undo"))
-    assert len(answer["undone"]) == 3
+    assert answer["undone"] == {
+        **{"edits": 3, "batch": "agent-1", "tools": ["test"], "made_revisions": [9, 11]}
+    }
     assert folder.load().participants["person_2"].name == "owner"
     folder.redo(Call("redo"))
     assert folder.load().participants["person_2"].name == "c"

@@ -324,11 +324,14 @@ class ProjectFolder:
 
 
 def _told(word: str, unit: list[dict]) -> dict:
+    """In short: a batch may be hundreds of edits."""
     return {
-        word: [
-            {"tool": entry["tool"], "revision": entry["revisions"][1], "batch": entry["batch"]}
-            for entry in unit
-        ]
+        word: {
+            "edits": len(unit),
+            "batch": unit[0]["batch"],
+            "tools": sorted({entry["tool"] for entry in unit}),
+            "made_revisions": [unit[0]["revisions"][1], unit[-1]["revisions"][1]],
+        }
     }
 
 
