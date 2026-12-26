@@ -6,7 +6,7 @@ import pytest
 import video_lab
 
 from cadrika.render import cache, segments
-from cadrika.store.folder import ProjectFolder
+from cadrika.store.folder import Call, ProjectFolder
 
 
 @pytest.fixture
@@ -36,7 +36,7 @@ def edit_clip(tmp_path, number, **changes):
             setattr(clip, name, value)
         return {}
 
-    ProjectFolder(tmp_path / "project").commit(edit)
+    ProjectFolder(tmp_path / "project").commit(edit, Call("test"))
 
 
 def test_only_a_changed_clip_is_rendered(three, tmp_path):

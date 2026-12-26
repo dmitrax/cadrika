@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from cadrika.core.errors import CadrikaError
 from cadrika.core.model import Project, Sheet, new_id
 from cadrika.core.tools import Arguments, Module, Tool
-from cadrika.store.folder import ProjectFolder
+from cadrika.store.folder import Call, ProjectFolder
 
 __all__ = ["CadrikaError", "Service"]
 
@@ -27,15 +27,16 @@ def _show(project: Project, _arguments: Show) -> dict:
 
 
 class _Job:
-    def __init__(self, folder: ProjectFolder) -> None:
+    def __init__(self, folder: ProjectFolder, call: Call) -> None:
         self.folder = folder.path
         self._folder = folder
+        self._call = call
 
     def project(self) -> Project:
         return self._folder.load()
 
     def commit(self, edit: Callable[[Project], dict]) -> dict:
-        return self._folder.commit(edit)
+        return self._folder.commit(edit, self._call)
 
     def progress(self, done: int, total: int) -> None:
         pass
@@ -77,9 +78,10 @@ class Service:
             return self._create(project, asked)
         if tool.kind == "read":
             return tool.run(project.load(), asked)
+        call = Call(name, asked.model_dump(mode="json"))
         if tool.kind == "write":
-            return project.commit(lambda draft: tool.run(draft, asked))
-        return tool.run(_Job(project), copy.deepcopy(asked))
+            return project.commit(lambda draft: tool.run(draft, asked), call)
+        return tool.run(_Job(project, call), copy.deepcopy(asked))
 
     def _create(self, folder: ProjectFolder, asked: Create) -> dict:
         sheet = Sheet(id=new_id("sheet"), name="main")
