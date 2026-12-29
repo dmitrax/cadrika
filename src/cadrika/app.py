@@ -3,6 +3,7 @@
 import sys
 
 from cadrika.adapters import cli
+from cadrika.core import cuts
 from cadrika.core import sheets as core_sheets
 from cadrika.ffmpeg import setup
 from cadrika.media import library
@@ -16,6 +17,7 @@ def build() -> Service:
             setup.MODULE,
             library.MODULE,
             core_sheets.MODULE,
+            cuts.MODULE,
             render_sheets.module(library.source),
         ]
     )

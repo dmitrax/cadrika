@@ -26,6 +26,12 @@ MENU = {
     "media.locate": ("path!", False),
     "sheet.append": ("src_in src_out recording sheet", True),
     "sheet.cut": ("src_in! src_out! reason! recording sheet", True),
+    "cuts.propose": ("cuts! recording sheet", True),
+    "cuts.list": ("state sheet cursor limit", False),
+    "cuts.reject": ("cuts!", True),
+    "cuts.preview": ("sheet", False),
+    "cuts.apply": ("seen! sheet", True),
+    "protect.add": ("src_in! src_out! reason! recording", True),
     "render.start": ("sheet", False),
 }
 OPTIONS = {"dry_run", "expected_revision", "key", "batch", "agent"}

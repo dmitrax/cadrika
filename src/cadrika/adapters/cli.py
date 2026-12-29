@@ -15,10 +15,14 @@ WORKER = "worker"
 
 
 def _kind(schema: dict) -> str:
-    """`string`, `integer` or `boolean`, also when the value may be left out."""
+    """`string`, `integer`, `boolean` or `array`, also when the value may be left out."""
     return schema.get("type") or next(
         item["type"] for item in schema["anyOf"] if item["type"] != "null"
     )
+
+
+def _is_names(schema: dict) -> bool:
+    return schema["items"].get("type") == "string"
 
 
 def _add(command: argparse.ArgumentParser, group: str, schema: dict) -> None:
@@ -26,6 +30,8 @@ def _add(command: argparse.ArgumentParser, group: str, schema: dict) -> None:
         described = {"dest": f"{group}.{name}", "help": field.get("description")}
         if _kind(field) == "boolean":
             described |= {"action": "store_const", "const": True}
+        elif _kind(field) == "array":
+            described |= {"metavar": "NAME,NAME" if _is_names(field) else "FILE.json"}
         else:
             described |= {"metavar": _kind(field).upper()}
         command.add_argument(f"--{name.replace('_', '-')}", **described)
@@ -38,7 +44,19 @@ def _value(schema: dict, text: str | bool) -> object:
             return int(text)
         except ValueError:
             return text
+    if _kind(schema) == "array":
+        return text.split(",") if _is_names(schema) else _list_in(Path(text))
     return text
+
+
+def _list_in(path: Path) -> object:
+    """A list of anything but names does not fit on a command line: it comes in a file."""
+    try:
+        return json.loads(path.read_bytes())
+    except OSError as error:
+        raise CadrikaError("no_file", f"{path}: {error.strerror}") from None
+    except ValueError as error:
+        raise CadrikaError("bad_arguments", f"{path} is not JSON: {error}") from None
 
 
 def _chosen(parsed: dict, group: str, schema: dict) -> dict:

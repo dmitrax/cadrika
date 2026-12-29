@@ -5,10 +5,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Literal, Protocol
 
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict
 
 from cadrika.core.model import Project
 from cadrika.core.time import parse_clock
+
+
+def _written(value: object) -> object:
+    """Seconds as a number of JSON: the text of a number is exact, and the shortest there is."""
+    return repr(value) if type(value) in (int, float) else value
 
 
 def _clock(text: str) -> str:
@@ -17,7 +22,7 @@ def _clock(text: str) -> str:
 
 
 # Checked with the other arguments, so that all mistakes are told at once.
-Clock = Annotated[str, AfterValidator(_clock)]
+Clock = Annotated[str, BeforeValidator(_written), AfterValidator(_clock)]
 
 
 class Arguments(BaseModel):

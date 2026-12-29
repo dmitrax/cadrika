@@ -12,6 +12,9 @@ from cadrika.core.model import EDITED, SECTIONS
 
 Change = dict
 
+# Names of one kind in an answer: a batch touches thousands, and nobody reads them.
+NAMED = 100
+
 
 def _entities(raw: dict, sections: tuple[str, ...]) -> dict[str, dict]:
     flat = {
@@ -62,13 +65,16 @@ def is_empty(change: Change) -> bool:
     return not change["entities"] and not change["order"]
 
 
-def touched(change: Change) -> dict[str, list[str]]:
-    """For the answer to an edit: which entities, not their contents."""
-    found: dict[str, list[str]] = {"added": [], "changed": [], "removed": []}
+def touched(change: Change) -> dict:
+    """For the answer to an edit: which entities, not their contents. `not_named` counts the
+    rest when there are too many."""
+    found: dict = {"added": [], "changed": [], "removed": []}
     for key, (before, after) in change["entities"].items():
         found["added" if before is None else "removed" if after is None else "changed"].append(key)
     found["reordered"] = [f"sheets/{key}" for key in change["order"]]
-    return found
+    rest = {kind: len(names) - NAMED for kind, names in found.items() if len(names) > NAMED}
+    found = {kind: names[:NAMED] for kind, names in found.items()}
+    return found | ({"not_named": rest} if rest else {})
 
 
 def undoable(change: Change) -> bool:
