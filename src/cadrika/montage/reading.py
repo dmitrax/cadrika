@@ -11,7 +11,7 @@ from cadrika.core import time
 from cadrika.core.cuts import on_sheet
 from cadrika.core.errors import CadrikaError
 from cadrika.core.model import Project, Recording, Sheet
-from cadrika.core.sheets import only
+from cadrika.core.sheets import only, without
 from cadrika.core.tools import Arguments, Files, Module, Tool
 from cadrika.core.words import Word, Words
 from cadrika.montage.pauses import only_media, words_of
@@ -19,6 +19,8 @@ from cadrika.montage.pauses import only_media, words_of
 # A line ends at a full stop, before a silence of this many ticks, or when it is this long.
 SILENCE, LONGEST = time.TICKS // 2, 30
 STOPS = (".", "?", "!", "\u2026")
+# Of what was cut, and lines on each side of it.
+MARK, BESIDE = 200, 2
 
 
 class Read(Arguments):
@@ -26,6 +28,8 @@ class Read(Arguments):
     """the number of the word to begin with, as `next` of the page before"""
     film: bool = False
     """only what is on the sheet now, with a mark where words were cut"""
+    joins: bool = False
+    """only the lines beside a mark, to see whether what is left still makes sense"""
     characters: int = Field(12_000, ge=200, le=40_000)
     """about how much text to give at once"""
     recording: str | None = None
@@ -59,32 +63,63 @@ def lines(words: list[Word], left: list[bool]) -> list[tuple[int, int, str]]:
         else:
             # One mark for all that was cut here, however many lines it was.
             begun = found.pop()[0] if first and not left[first - 1] else first
-            found.append((begun, number, f"{begun}-{number}  cut"))
+            text = " ".join(item.text for item in words[begun : number + 1])
+            text = text if len(text) <= MARK else f"{text[:MARK]}\u2026"
+            found.append((begun, number, f"{begun}-{number}  cut: {text}"))
         first = number + 1
     return found
 
 
-def _left(project: Project, sheet: Sheet, recording: Recording, words: list[Word]) -> list[bool]:
-    """Whether the middle of each word is on the sheet. Both are in order of time."""
-    kept, found, at = on_sheet(project, sheet).get(recording.id, []), [], 0
-    for word in words:
+def _left(
+    project: Project, sheet: Sheet, recording: Recording, transcript: str, words: list[Word]
+) -> list[bool]:
+    """Whether each word is on the sheet.
+
+    The time of a word may be off by more than its length, so it is the last thing asked: a cut
+    pause took no word at all, and a cut made by words took exactly those.
+    """
+    known, unknown, gone = [], [], set()
+    for cut in project.cuts.values():
+        if (cut.sheet_id, cut.recording_id, cut.kind, cut.state) != (
+            *(sheet.id, recording.id, "cut_all", "applied"),
+        ):
+            continue
+        span = (cut.src_in, cut.src_out)
+        if cut.words and cut.words.transcript_id == transcript:
+            gone.update(range(cut.words.first, cut.words.last + 1))
+            known.append(span)
+        else:
+            (known if cut.edge == "pause" else unknown).append(span)
+    kept = without(on_sheet(project, sheet).get(recording.id, []) + known, unknown)
+    found, at = [], 0
+    for number, word in enumerate(words):
         middle = (word.src_in + word.src_out) // 2
         while at < len(kept) and kept[at][1] <= middle:
             at += 1
-        found.append(at < len(kept) and kept[at][0] <= middle)
+        there = at < len(kept) and kept[at][0] <= middle
+        found.append(there and number not in gone)
     return found
+
+
+def _beside_marks(
+    found: list[tuple[int, int, str]], left: list[bool]
+) -> list[tuple[int, int, str]]:
+    marks = [place for place, (first, _last, _text) in enumerate(found) if not left[first]]
+    near = {place + step for place in marks for step in range(-BESIDE, BESIDE + 1)}
+    return [line for place, line in enumerate(found) if place in near]
 
 
 def read(project: Project, files: Files, arguments: Read) -> dict:
     recording = only(project.recordings, arguments.recording, "recording")
     transcript, known = spoken(project, recording, files)
     words = known.words
-    if arguments.film:
-        left = _left(project, only(project.sheets, arguments.sheet, "sheet"), recording, words)
-    else:
-        left = [True] * len(words)
+    left = [True] * len(words)
+    if arguments.film or arguments.joins:
+        sheet = only(project.sheets, arguments.sheet, "sheet")
+        left = _left(project, sheet, recording, transcript, words)
+    whole = lines(words, left)
     page, size, following = [], 0, None
-    for first, last, text in lines(words, left):
+    for first, last, text in _beside_marks(whole, left) if arguments.joins else whole:
         if last < arguments.first:
             continue
         if page and size + len(text) > arguments.characters:

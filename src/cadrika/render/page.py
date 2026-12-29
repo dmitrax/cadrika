@@ -4,16 +4,18 @@ out by its meaning, and the chapters. It shows and changes nothing."""
 import html
 import os
 import shlex
+from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
 
 from cadrika.core import approvals, chapters, time
 from cadrika.core.errors import CadrikaError
-from cadrika.core.model import Cut, Project, Sheet
+from cadrika.core.model import Cut, Project, Sheet, recording_length
 from cadrika.core.sheets import in_film, only
 from cadrika.core.tools import Arguments, JobContext, Module, Tool
 from cadrika.core.words import Words, load
 from cadrika.platform.files import write_atomic
+from cadrika.platform.paths import program
 from cadrika.render.sheets import films
 
 # A longer list is not listened to.
@@ -88,6 +90,22 @@ def _rows(project: Project, sheet: Sheet, folder: Path) -> tuple[list[dict], lis
     return [row for row in rows if row["doubt"]], [row for row in rows if not row["doubt"]]
 
 
+def _summary(project: Project, sheet: Sheet) -> str:
+    """How long it was and is, and how much of it went without a word being meant."""
+    used = {project.clips[name].recording_id for name in sheet.main}
+    before = sum(recording_length(project, project.recordings[name]) for name in used)
+    after = time.frame_ticks(sheet.rate) * sum(
+        clip.out_frames for name in sheet.main if (clip := project.clips[name]).enabled
+    )
+    edges = Counter(
+        cut.edge
+        for cut in project.cuts.values()
+        if (cut.sheet_id, cut.kind, cut.state) == (sheet.id, "cut_all", "applied")
+    )
+    was, now = (time.format_clock(ticks).split(".")[0] for ticks in (before, after))
+    return f"{was} \u2192 {now} \u00b7 pauses {edges['pause']} \u00b7 fillers {edges['word']}"
+
+
 def _button(ticks: int, run_up: int = 0) -> str:
     clock = time.format_clock(ticks).split(".")[0]
     return f'<button data-at="{ticks / time.TICKS - run_up:.3f}">{clock}</button>'
@@ -129,13 +147,16 @@ def write(context: JobContext, arguments: Page) -> dict:
     doubtful, meant = _rows(project, sheet, context.folder)
     shown = chapters.told(project, sheet)
     where = shlex.quote(str(context.folder.resolve()))
-    line = f"cadrika sheet.approve --project {where} --sheet {sheet.id} --seen {code}"
+    line = (
+        f"{shlex.quote(program())} sheet.approve --project {where} --sheet {sheet.id} --seen {code}"
+    )
     more = len(doubtful) - MOST
     folder = context.folder / "review" / f"r{project.revision}-{code}"
     film = quote(Path(os.path.relpath(drafts[-1], folder)).as_posix())
     body = "\n".join(
         [
             f'<video src="{film}" controls preload="metadata"></video>',
+            f"<p>{html.escape(_summary(project, sheet))}</p>",
             _cuts(
                 "Listen to these joins",
                 doubtful[:MOST],

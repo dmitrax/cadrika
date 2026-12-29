@@ -36,3 +36,9 @@ def data_dir() -> Path:
 def state_dir() -> Path:
     """The queue and the index of files."""
     return _root("state")
+
+
+def program() -> str:
+    """How this very program is called from any folder: it is seldom on the search path."""
+    started = Path(sys.argv[0])
+    return str(started.absolute()) if started.stem == "cadrika" else "cadrika"

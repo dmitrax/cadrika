@@ -26,9 +26,19 @@ def _is_names(schema: dict) -> bool:
     return schema["items"].get("type") == "string"
 
 
+def _help(field: dict) -> str | None:
+    told = [field.get("description", "")]
+    if "enum" in field:
+        told.append(f"one of {', '.join(map(str, field['enum']))}")
+    if field.get("default") not in (None, False):
+        told.append(f"default: {field['default']}")
+    # argparse reads a percent sign as the beginning of a name.
+    return "; ".join(filter(None, told)).replace("%", "%%") or None
+
+
 def _add(command: argparse.ArgumentParser, group: str, schema: dict) -> None:
     for name, field in schema.get("properties", {}).items():
-        described = {"dest": f"{group}.{name}", "help": field.get("description")}
+        described = {"dest": f"{group}.{name}", "help": _help(field)}
         if _kind(field) == "boolean":
             described |= {"action": "store_const", "const": True}
         elif _kind(field) == "array":
@@ -112,6 +122,8 @@ def main(service: Service, argv: list[str]) -> int:
             options=_chosen(parsed, "option", tool["options"]),
         )
         if parsed.get("wait"):
+            # The answer comes when all is done: how far it is can be asked by this name.
+            print(f"{answer['job']} is running", file=sys.stderr, flush=True)
             answer = service.finish(answer["job"])
         answer = {"ok": True, **answer}
     except KeyboardInterrupt:

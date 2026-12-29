@@ -14,6 +14,7 @@ import numpy as np
 from pydantic import Field
 
 from cadrika.core import approvals, time
+from cadrika.core.errors import CadrikaError
 from cadrika.core.model import Project, Scene, Sheet
 from cadrika.core.sheets import only
 from cadrika.core.tools import Arguments, Clock, JobContext, Module, Tool
@@ -23,7 +24,7 @@ from cadrika.render import cache, segments, sound
 from cadrika.render.segments import Segment
 from cadrika.render.sheets import Sources, plan
 
-STAMP = re.compile(r"pts_time:([0-9.]+)")
+STAMP = re.compile(r"pts_time:([0-9.]+)\s+lavfi\.scene_score=([0-9.]+)")
 # The name under a tile of a call lies over the picture, so nobody can cover it: its first
 # letters, in the left lower corner, as parts of the tile. More of the corner would be the wall
 # behind a person, and a raised hand would look like a move.
@@ -32,6 +33,8 @@ NAME_WIDE, NAME_HIGH = Fraction(1, 16), Fraction(1, 22)
 STILL, OUTLINE = 20, 60
 # Frames on one overview, and how wide it is: a wider picture is made smaller on the way.
 ACROSS, DOWN, WIDEST = 3, 4, 1568
+# Nobody looks through more changes than this, and a camera held in a hand gives thousands.
+MANY = 150
 # The part of the time a name is there, and the part of it that must be left to know it.
 MOSTLY, HALF = 0.6, 0.5
 
@@ -91,8 +94,18 @@ def _changes(
             folder=folder,
         )
         text = (folder / "changes").read_text(encoding="utf-8")
+    seen = STAMP.findall(text)
+    if len(seen) > MANY:
+        # The number asked for shows a few more than those with a higher score.
+        enough = int(sorted((float(score) for _at, score in seen), reverse=True)[MANY] * 100) + 1
+        raise CadrikaError(
+            "too_many_changes",
+            f"the picture changes {len(seen)} times by more than {over}%",
+            hint=f"name a shorter range, or changes_over {enough}",
+            details=[{"changes": len(seen), "changes_over": enough}],
+        )
     found = {}
-    for stamp in STAMP.findall(text):
+    for stamp, _score in seen:
         place = _in_film(planned, first + round(Fraction(stamp) * time.TICKS), frame)
         if place is not None:
             found |= {max(0, place - 1): "before", place: "the picture changes"}

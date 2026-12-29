@@ -144,6 +144,8 @@ class List(Arguments):
     state: Literal["proposed", "applied", "restored", "rejected"] = "proposed"
     sheet: str | None = None
     """may be left out when there is only one"""
+    doubtful: bool = False
+    """only those whose join may be heard"""
     cursor: int = Field(0, ge=0)
     """the number of the first cut to show, as `next` of the page before"""
     limit: int = Field(100, ge=1, le=1000)
@@ -155,6 +157,7 @@ def show(project: Project, arguments: List) -> dict:
         cut
         for cut in project.cuts.values()
         if (cut.sheet_id, cut.state) == (sheet.id, arguments.state)
+        and (cut.doubt or not arguments.doubtful)
     )
     following = arguments.cursor + arguments.limit
     return {
@@ -279,7 +282,9 @@ def preview(project: Project, arguments: Preview) -> dict:
     removed = _make(trial, trial.sheets[sheet.id], _proposed(trial, trial.sheets[sheet.id]))
     reasons: dict[str, dict] = {}
     for cut in cuts:
-        entry = reasons.setdefault(cut.reason, {"cuts": 0, "ticks": 0})
+        # The same words are written in many ways: `filler: Uh` and `filler: uh.` are one row.
+        reason = cut.reason.partition(":")[0] if cut.edge == "word" else cut.reason
+        entry = reasons.setdefault(reason, {"cuts": 0, "ticks": 0})
         entry["cuts"] += 1
         entry["ticks"] += cut.src_out - cut.src_in
     return {

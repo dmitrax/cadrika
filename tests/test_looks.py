@@ -305,6 +305,17 @@ def test_both_sides_of_every_change_are_shown(cadrika, tmp_path):
     ]
 
 
+def test_too_many_changes_are_refused_with_a_number_that_fits(one, monkeypatch):
+    """A camera in a hand changes the picture all the time."""
+    cadrika = one()
+    monkeypatch.setattr(review, "MANY", 2)
+    error = cadrika("review.frames", src_in=0, src_out=6, changes_over=1)["error"]
+    assert error["code"] == "too_many_changes"
+    enough = error["details"][0]["changes_over"]
+    assert error["details"][0]["changes"] > 2 and f"changes_over {enough}" in error["hint"]
+    assert cadrika("review.frames", src_in=0, src_out=6, changes_over=enough)["ok"]
+
+
 def test_a_recording_is_looked_at_as_it_came(one):
     cadrika = one("30000/1001")
     cadrika("sheet.cut", src_in=0, src_out=2, reason="x")

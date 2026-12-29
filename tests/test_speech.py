@@ -232,7 +232,7 @@ def test_what_was_said_is_read_by_numbers(talk, hear):
     # On the sheet as it is now, what was cut is one mark, whatever was said there.
     one("sheet.cut", src_in="2.2", src_out=6, reason="x")
     film = one("words.read", film=True)["lines"]
-    assert film[0].startswith("0-1  ") and film[1] == "2-5  cut"
+    assert film[0].startswith("0-1  ") and film[1] == "2-5  cut: Mm-hmm. Three mm four"
     assert film[2].split("  ")[2] == "five"
 
 
@@ -254,7 +254,9 @@ def test_every_word_is_read_once(seed):
             assert all(left[first : last + 1])
             assert text.split("  ")[2].split() == [word.text for word in spoken[first : last + 1]]
         else:
-            assert not any(left[first : last + 1]) and text == f"{first}-{last}  cut"
+            assert not any(left[first : last + 1]) and text.startswith(
+                f"{first}-{last}  cut: w{first}"
+            )
 
 
 def test_a_page_begins_where_the_last_one_ended(talk, hear):
@@ -359,6 +361,25 @@ def test_a_quotation_must_be_there_once():
     assert "2 times" in find(0, 2, "yes")
     assert find(1, 4, "yes no") == (2, 3)
     assert find(0, 2, "yes - yes") == (0, 2)
+
+
+def test_a_cut_pause_takes_no_word_out_of_the_text(quote):
+    """The times of words are off: one may seem to lie in the silence beside it."""
+    one, call = quote
+    one("cuts.find_pauses", longer_than=400, keep_after=0, keep_before=0)
+    one("cuts.apply", seen=one("cuts.preview")["seen"])
+    assert one("words.read", film=True)["lines"] == one("words.read")["lines"]
+    assert one("words.read", joins=True)["lines"] == []
+    told = call((3, 5, "mm"), (0, 1, "one two"))
+    assert [item["said"] for item in told["cuts"]] == ["mm", "One, two."]
+    assert "doubt" in told["cuts"][0] and "doubt" not in told["cuts"][1]
+    assert one("cuts.list", doubtful=True)["total"] == 1
+    one("cuts.apply", seen=one("cuts.preview")["seen"])
+    marks = [line for line in one("words.read", film=True)["lines"] if "  cut: " in line]
+    assert marks == ["0-1  cut: One, two.", "4-4  cut: mm"]
+    beside = one("words.read", joins=True)["lines"]
+    assert len(beside) < len(one("words.read", film=True)["lines"])
+    assert set(marks) <= set(beside)
 
 
 def test_the_first_and_the_last_words_take_the_ends(quote):

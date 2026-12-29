@@ -8,7 +8,7 @@ import bisect
 
 from pydantic import Field
 
-from cadrika.core import cuts
+from cadrika.core import cuts, time
 from cadrika.core.errors import CadrikaError
 from cadrika.core.model import Project, WordRange, recording_length
 from cadrika.core.sheets import only
@@ -139,17 +139,25 @@ def module(voice: Voice) -> Module:
         measured = pauses.measured_levels(levels, arguments.quieter_than)
         silent = pauses.silences(levels, measured["quieter_than"])
         length = recording_length(project, recording)
-        found = []
+        found, told = [], []
         for (first, last), asked in zip(named, arguments.words, strict=True):
             start, end, doubt = placed(words, first, last, silent, length)
             span = WordRange(transcript_id=transcript, first=first, last=last)
             # Not `word`: a new search for fillers takes away what the last one had found.
             found.append(cuts.Found(start, end, asked.reason, "manual", span, doubt))
+            told.append(
+                {
+                    "src": f"{time.format_clock(start)} - {time.format_clock(end)}",
+                    "words": f"{first}-{last}",
+                    "said": " ".join(word.text for word in words[first : last + 1]),
+                    **({"doubt": doubt} if doubt else {}),
+                }
+            )
 
         def edit(project: Project) -> dict:
             sheet = only(project.sheets, arguments.sheet, "sheet")
-            told = cuts.put_forward(project, sheet, project.recordings[recording.id], found)
-            return {**told, "doubtful": sum(bool(item.doubt) for item in found)}
+            answer = cuts.put_forward(project, sheet, project.recordings[recording.id], found)
+            return {**answer, "doubtful": sum(bool(item.doubt) for item in found), "cuts": told}
 
         return context.commit(edit)
 
