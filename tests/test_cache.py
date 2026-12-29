@@ -63,7 +63,7 @@ def test_a_damaged_segment_is_rendered_again(three):
 
 def test_another_ffmpeg_or_encoder_empties_the_cache(three, monkeypatch):
     three()
-    monkeypatch.setattr(segments, "fingerprint", lambda _tools, _rate: "another x264")
+    monkeypatch.setattr(segments, "fingerprint", lambda *_known: "another x264")
     assert counts(three()) == (3, 0)
 
 

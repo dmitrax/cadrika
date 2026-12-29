@@ -1,0 +1,72 @@
+"""What a person said yes to, and whether it is still that.
+
+The answer is about what a viewer gets: the pieces of the recordings in their order, the rate
+and the canvas. Ids, reasons and the revision are not in it, so an edit taken back leaves the
+approval as it was, and any other edit ends it.
+"""
+
+import hashlib
+import json
+
+from cadrika.core.errors import CadrikaError
+from cadrika.core.model import Approval, Author, Project, Sheet, new_id
+
+SHORT = 12
+
+
+def digest(project: Project, sheet: Sheet) -> str:
+    """The method `v1` of `Approval`: another way to count gets another name."""
+    shown = []
+    for clip in (project.clips[name] for name in sheet.main):
+        if clip.enabled:
+            files = [
+                [project.media[member.media_id].files[0].sha256, member.src_offset]
+                for member in project.recordings[clip.recording_id].members
+            ]
+            shown.append([files, clip.src_in, clip.out_frames, clip.src_audio_shift])
+    canvas = [sheet.canvas.width, sheet.canvas.height] if sheet.canvas else None
+    text = json.dumps([sheet.rate, canvas, shown], separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def holds(project: Project, sheet: Sheet) -> Approval | None:
+    """The last word about this sheet, when it was a yes to what the sheet is now."""
+    said = [item for item in project.approvals.values() if item.subject_id == sheet.id]
+    last = max(said, key=lambda item: (item.at, item.revision), default=None)
+    if last and last.decision == "approved" and last.sha256 == digest(project, sheet):
+        return last
+    return None
+
+
+def require(project: Project, sheet: Sheet) -> str:
+    if holds(project, sheet) is None:
+        raise CadrikaError(
+            "not_approved",
+            "a person has not approved the sheet as it is now",
+            hint="look at a draft, then sheet.approve with its code",
+        )
+    return digest(project, sheet)
+
+
+def approve(project: Project, sheet: Sheet, seen: str, by: Author, channel: str, at: str) -> dict:
+    if by.kind != "human":
+        raise CadrikaError("not_a_person", "agents propose, a person approves")
+    full = digest(project, sheet)
+    if seen != full[:SHORT]:
+        raise CadrikaError(
+            "not_seen",
+            "this is not the code of the sheet as it is now",
+            hint="render a draft, look at it and take the code from its answer",
+        )
+    made = Approval(
+        id=new_id("yes"),
+        subject_id=sheet.id,
+        decision="approved",
+        sha256=full,
+        by=by,
+        channel=channel,
+        at=at,
+        revision=project.revision,
+    )
+    project.approvals[made.id] = made
+    return {"approved": made.model_dump(mode="json")}

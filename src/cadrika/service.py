@@ -2,14 +2,15 @@
 
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from time import sleep
 
 from pydantic import BaseModel, Field, ValidationError
 
-from cadrika.core import checks, time
+from cadrika.core import approvals, checks, time
 from cadrika.core.errors import CadrikaError
-from cadrika.core.model import Project, Sheet, new_id
+from cadrika.core.model import Author, Project, Sheet, new_id
 from cadrika.core.sheets import only
 from cadrika.core.tools import Arguments, Module, Tool
 from cadrika.jobs import queue
@@ -53,6 +54,13 @@ class Named(Arguments):
     job: str
 
 
+class Approve(Arguments):
+    seen: str
+    """the code from the answer of the draft that was looked at"""
+    sheet: str | None = None
+    """may be left out when there is only one"""
+
+
 class Undo(Arguments):
     named: str | None = None
     """take back this batch, even from under later edits when they do not touch it"""
@@ -63,6 +71,17 @@ def _create(folder: ProjectFolder, _call: Call, asked: Create) -> dict:
     project = Project(id=new_id("project"), name=asked.name, sheets={sheet.id: sheet})
     folder.create(project)
     return {"revision": 0, "changed": True, "project": project.id, "sheet": sheet.id}
+
+
+def _approve(folder: ProjectFolder, call: Call, asked: Approve) -> dict:
+    by = Author(kind=call.author["kind"], name=call.author["name"])
+    at = datetime.now(UTC).isoformat(timespec="milliseconds")
+
+    def edit(project: Project) -> dict:
+        sheet = only(project.sheets, asked.sheet, "sheet")
+        return approvals.approve(project, sheet, asked.seen, by, call.channel, at)
+
+    return folder.commit(edit, call)
 
 
 def _show(project: Project, asked: Show) -> dict:
@@ -94,6 +113,7 @@ def _show(project: Project, asked: Show) -> dict:
                 "clips": len(sheet.main),
                 "out_frames": sum(clip.out_frames for clip in _enabled(project, sheet)),
                 "not_renderable": report.blockers.get(sheet.id, []),
+                "approved": approvals.holds(project, sheet) is not None,
             }
             for sheet in project.sheets.values()
         ],
@@ -171,6 +191,11 @@ class Service:
             (
                 Tool("project.create", "Start a project in a folder", "folder", Create, _create),
                 Tool("project.show", "The project in short and its clips", "read", Show, _show),
+                Tool(
+                    *("sheet.approve", "A person says yes to the sheet as it is", "folder"),
+                    *(Approve, _approve),
+                    changes=True,
+                ),
                 Tool(
                     *("sheet.undo", "Take back the last edit or batch", "folder", Undo),
                     lambda folder, call, asked: folder.undo(call, asked.named),

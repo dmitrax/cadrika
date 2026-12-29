@@ -1,4 +1,4 @@
-"""A clip becomes a segment: one filter graph, one ffmpeg, one file with PCM sound."""
+"""A clip becomes a segment: one filter graph, one ffmpeg, one file with the picture alone."""
 
 import functools
 import tempfile
@@ -17,7 +17,20 @@ from cadrika.platform.tools import Tools, checked_tools
 from cadrika.render import cache
 
 # Raised when the same arguments begin to mean another picture or sound.
-VERSION = 1
+VERSION = 2
+
+
+@dataclass(frozen=True)
+class Look:
+    """How a picture is scaled and encoded: quickly for a look, or well for the viewer."""
+
+    preset: str
+    crf: int
+    scaler: str
+
+
+DRAFT = Look("veryfast", 20, "bicubic")
+FINAL = Look("medium", 21, "lanczos")
 
 
 @dataclass(frozen=True)
@@ -29,6 +42,7 @@ class Segment:
     out_start: int
     rate: Rate
     canvas: Canvas
+    look: Look = DRAFT
 
     @property
     def samples(self) -> int:
@@ -47,52 +61,32 @@ def graph(segment: Segment) -> str:
         f"settb=1/{scale},setpts=N*{step},"
         # Square pixels first, or a stretched picture stays stretched.
         f"scale=iw*sar:ih,"
-        f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+        f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags={segment.look.scaler},"
         f"pad={width}:{height}:-1:-1,setsar=1,format=yuv420p[v]"
     )
-    if segment.source.audio is None:
-        head = "anullsrc=r=48000:cl=stereo,"
-        first = 0
-    else:
-        head = "[1:a:0]aformat=channel_layouts=stereo,"
-        first = _audio_entry(segment)[1]
-    sound = (
-        f"{head}atrim=start_sample={first}:end_sample={first + segment.samples},"
-        f"asetpts=PTS-STARTPTS,apad=whole_len={segment.samples},aformat=sample_fmts=s16[a]"
-    )
-    return f"{picture};\n{sound}\n"
+    return f"{picture}\n"
 
 
-def _audio_entry(segment: Segment) -> tuple[int, int]:
-    """A whole second to seek to, and the sample to start from after it."""
-    return divmod(time.ticks_to_sample(segment.clip.src_in), time.SAMPLE_RATE)
-
-
-def inputs(segment: Segment, video: str | Path, audio: str | Path | None) -> list[str | Path]:
+def inputs(segment: Segment, video: str | Path) -> list[str | Path]:
     # Half a frame early: the wanted frame is the first one after the point, whatever the
     # rounding of its stamp in the file.
     half = Fraction(time.frame_ticks(segment.rate), 2)
     start = (segment.clip.src_in - half) / time.TICKS
-    arguments: list[str | Path] = ["-ss", seconds(start)] if start > 0 else []
-    arguments += ["-i", video]
-    if audio is not None:
-        arguments += ["-ss", str(_audio_entry(segment)[0]), "-i", audio]
-    return arguments
+    return [*(["-ss", seconds(start)] if start > 0 else []), "-i", video]
 
 
-def encoding(rate: Rate) -> list[str]:
+def encoding(rate: Rate, look: Look) -> list[str]:
     """The same for every segment of a sheet, or they do not join."""
     gop = 2 * time.half_up(Fraction(*rate))
     return [
-        *("-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"),
-        *("-g", str(gop), "-flags", "+cgop", "-threads", "2"),
+        *("-c:v", "libx264", "-preset", look.preset, "-crf", str(look.crf)),
+        *("-pix_fmt", "yuv420p", "-g", str(gop), "-flags", "+cgop", "-threads", "2"),
         *("-fps_mode", "passthrough", "-video_track_timescale", str(time.timescale(rate))),
-        *("-c:a", "pcm_s16le", "-ar", str(time.SAMPLE_RATE)),
     ]
 
 
 @functools.cache
-def fingerprint(_tools: Tools, rate: Rate) -> str:
+def fingerprint(_tools: Tools, rate: Rate, look: Look) -> str:
     """What the encoder makes of a few known frames.
 
     `ffmpeg -version` does not name the version of x264, which is a package of its own on
@@ -103,7 +97,7 @@ def fingerprint(_tools: Tools, rate: Rate) -> str:
         picture = f"testsrc2=s=128x64:r={rate[0]}/{rate[1]}"
         ffmpeg(
             [
-                *("-f", "lavfi", "-i", picture, "-frames:v", "10", *encoding(rate)),
+                *("-f", "lavfi", "-i", picture, "-frames:v", "10", *encoding(rate, look)),
                 *("-f", "hash", "-hash", "sha256", target),
             ]
         )
@@ -112,18 +106,16 @@ def fingerprint(_tools: Tools, rate: Rate) -> str:
 
 def key(segment: Segment) -> str:
     tools = checked_tools()
-    sound = "AUDIO" if segment.source.audio else None
     return cache.key_of(
         {
             "version": VERSION,
             "source": segment.source.identity,
-            "inputs": inputs(segment, "VIDEO", sound),
+            "inputs": inputs(segment, "VIDEO"),
             "graph": graph(segment),
-            "encoding": encoding(segment.rate),
+            "encoding": encoding(segment.rate, segment.look),
             "frames": segment.clip.out_frames,
-            "samples": segment.samples,
             "ffmpeg": tools.build,
-            "encoder": fingerprint(tools, segment.rate),
+            "encoder": fingerprint(tools, segment.rate, segment.look),
         }
     )
 
@@ -135,14 +127,14 @@ def render(segment: Segment, target: Path, monitor: Monitor = SILENT) -> Content
     try:
         ffmpeg(
             [
-                *inputs(segment, segment.source.video, segment.source.audio),
-                *("-/filter_complex", text, "-map", "[v]", "-map", "[a]"),
-                *encoding(segment.rate),
+                *inputs(segment, segment.source.video),
+                *("-/filter_complex", text, "-map", "[v]"),
+                *encoding(segment.rate, segment.look),
                 target,
             ],
             monitor=monitor,
         )
-        return verify(target, segment.clip.out_frames, segment.samples)
+        return verify(target, segment.clip.out_frames, None)
     except CadrikaError as error:
         error.details.append({"clip": segment.clip.id, "graph": graph(segment)})
         raise

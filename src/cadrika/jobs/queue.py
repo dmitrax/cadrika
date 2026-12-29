@@ -132,6 +132,15 @@ def get(name: str) -> Job:
     return _job(row)
 
 
+def running() -> list[str]:
+    """The jobs a living worker has now."""
+    with database("jobs", SCHEMA) as table:
+        rows = table.execute(
+            "SELECT id FROM jobs WHERE state = 'running' AND lease_until >= ?", (time.time(),)
+        ).fetchall()
+    return [row["id"] for row in rows]
+
+
 def _stop_children(table: sqlite3.Connection, name: str) -> None:
     """Only programs this very job has started, known by number and time of birth: a number
     alone may belong to somebody else by now."""

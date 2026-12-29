@@ -30,7 +30,7 @@ def _folder(sha256: str) -> Path:
     return paths.cache_dir() / "media" / f"{sha256}-v{VERSION}"
 
 
-def _sound(original: Path, sha256: str, monitor: Monitor) -> Path:
+def _sound(original: Path, sha256: str, channels: int, monitor: Monitor) -> Path:
     """The whole sound at 48 kHz, its first sample at time zero of the file.
 
     A render cuts it by the number of a sample: entering compressed sound in the middle gives
@@ -41,9 +41,11 @@ def _sound(original: Path, sha256: str, monitor: Monitor) -> Path:
     if not target.exists():
         fill = f"aresample={time.SAMPLE_RATE}:async=1:min_hard_comp=0.001:first_pts=0"
         with replacing(target) as temporary:
+            # Every render works with two channels, and more than two are mixed down once, here.
+            mixed = ["-ac", "2"] if channels > 2 else []
             ffmpeg(
                 [
-                    *("-i", original, "-map", "0:a:0", "-af", fill),
+                    *("-i", original, "-map", "0:a:0", "-af", fill, *mixed),
                     *("-c:a", "pcm_s16le", "-rf64", "auto", temporary),
                 ],
                 counts="out_time_us",
@@ -91,7 +93,7 @@ def source(media: Media, folder: Path, monitor: Monitor) -> Source:
     return Source(
         identity=f"{file.sha256} v{VERSION} {f'on {rate[0]}/{rate[1]}' if conform else 'as it is'}",
         video=_picture(original, file.sha256, rate, monitor) if conform else original,
-        audio=_sound(original, file.sha256, monitor) if media.audio else None,
+        audio=_sound(original, file.sha256, media.audio.channels, monitor) if media.audio else None,
     )
 
 
@@ -136,7 +138,7 @@ def add(context: JobContext, arguments: Add) -> dict:
         return known
     probed = probe(path)
     if probed.audio:
-        _sound(path, sha256, monitor)
+        _sound(path, sha256, probed.audio.channels, monitor)
     media = _describe(path, sha256, probed, context.folder)
     if probed.grid.conform:
         made = _picture(path, sha256, probed.grid.rate, monitor)

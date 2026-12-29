@@ -14,7 +14,8 @@ import video_lab
 
 from cadrika.core import time
 from cadrika.core.time import frame_ticks, frame_to_sample
-from cadrika.render import cache
+from cadrika.render import sheets as render_sheets
+from cadrika.render import sound
 
 SEEDS = range(int(os.environ.get("CADRIKA_SEEDS", "2")))
 SECONDS = 6
@@ -76,7 +77,7 @@ def original_sound(path):
 
 @pytest.mark.parametrize("seed", SEEDS)
 @pytest.mark.parametrize("name", SOURCES)
-def test_random_cuts_are_exact(cadrika, sources, name, seed):
+def test_random_cuts_are_exact(cadrika, sources, name, seed, monkeypatch):
     _options, _kind, rate, conformed, shown = SOURCES[name]
     path = sources(name)
     cadrika("project.create", name="demo")
@@ -96,6 +97,14 @@ def test_random_cuts_are_exact(cadrika, sources, name, seed):
     for first, last in pieces:
         answer = cadrika("sheet.append", src_in=f"{first * step}t", src_out=f"{last * step}t")
         assert answer["clip"]["out_frames"] == last - first
+    kept = []
+
+    def track(raw, target, _monitor):
+        kept.append(video_lab.samples(raw))
+        raw.rename(target)
+        return {}
+
+    monkeypatch.setattr(render_sheets, "_as_it_is", track)
     film = cadrika("render.start")
     assert film["ok"], (seed, pieces, film)
 
@@ -106,19 +115,21 @@ def test_random_cuts_are_exact(cadrika, sources, name, seed):
     exact = [Fraction(number * rate[1], rate[0]) for number in range(len(expected))]
     assert stamps == exact, (seed, pieces)
 
-    # The sound before AAC, from the segments themselves: not one sample may differ.
+    # The sound before AAC: but for the fades at the joins, not one sample may differ.
     whole = original_sound(path)
-    start, wanted = 0, array("h")
-    segments = [video_lab.samples(entry) for entry in cache.folder().glob("*/*.mov")]
+    start, wanted, joins = 0, array("h"), []
     for first, last in pieces:
         length = frame_to_sample(start + last - first, rate) - frame_to_sample(start, rate)
         entry = time.ticks_to_sample(first * step)
         piece = whole[entry : entry + length]
         piece.extend([0] * (length - len(piece)))
-        assert piece in segments, (seed, pieces, first, last)
         wanted.extend(piece)
+        joins.append(len(wanted))
         start += last - first
-    assert len(wanted) == frame_to_sample(start, rate)
+    assert len(wanted) == len(kept[0]) == frame_to_sample(start, rate)
+    faded = {at + step for at in joins[:-1] for step in range(-sound.FADE, sound.FADE)}
+    differ = [at for at, pair in enumerate(zip(wanted, kept[0], strict=True)) if pair[0] != pair[1]]
+    assert set(differ) <= faded, (seed, pieces)
 
     # After AAC: less than a millisecond, everywhere in the film.
     found = video_lab.samples(film["file"])
@@ -131,11 +142,12 @@ def test_random_cuts_are_exact(cadrika, sources, name, seed):
 
 @pytest.mark.parametrize(("rate", "pair"), [("30", (30, 1)), ("30000/1001", (30000, 1001))])
 def test_a_flash_and_a_click_stay_together(cadrika, tmp_path, rate, pair):
-    """Both at the start of every 40th frame, through thirty cuts."""
+    """A flash at every 40th frame and a click 10 ms after it, clear of the fade of a join,
+    through thirty cuts."""
     path = tmp_path / "flash.mov"
     step = Fraction(pair[1], pair[0])
     size = "s=64x64"
-    click = f"between(mod(t\\,{float(40 * step):.9f})\\,0\\,0.001)"
+    click = f"between(mod(t\\,{float(40 * step):.9f})\\,0.01\\,0.011)"
     video_lab.run(
         [
             *(*video_lab.FFMPEG, "-f", "lavfi", "-i", f"color=black:{size}:r={rate}:d=20"),
@@ -165,7 +177,7 @@ def test_a_flash_and_a_click_stay_together(cadrika, tmp_path, rate, pair):
     sound = video_lab.samples(film["file"])
     assert len(flashes) >= 5
     for flash in flashes:
-        at = frame_to_sample(flash, pair)
+        at = frame_to_sample(flash, pair) + 480
         near = range(max(0, at - 400), at + 400)
         loud = [sample for sample in near if abs(sound[sample]) > 10000]
         assert loud and abs(loud[0] - at) < 48, (flash, at, loud[:1])

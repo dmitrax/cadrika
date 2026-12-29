@@ -7,10 +7,14 @@ gets in, and one that changed on disk is rendered again.
 import hashlib
 import json
 import os
+import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
+from cadrika.core.errors import CadrikaError
+from cadrika.core.tools import Arguments, Module, Tool
 from cadrika.ffmpeg.streams import Contents
 from cadrika.platform import paths
 from cadrika.platform.files import replacing, write_atomic
@@ -79,3 +83,48 @@ def trim(kept: set[Path], limit: int = LIMIT_BYTES) -> None:
             path.with_suffix(".json").unlink(missing_ok=True)
             path.unlink(missing_ok=True)
             total -= stat.st_size
+
+
+# Everything here is made again when it is needed: sound and pictures of the originals,
+# rendered segments, and what a render that died has left behind.
+KINDS = ("media", "segments", "work")
+
+
+def _weigh(kind: str) -> dict:
+    files = [path for path in (paths.cache_dir() / kind).rglob("*") if path.is_file()]
+    return {"files": len(files), "bytes": sum(path.stat().st_size for path in files)}
+
+
+class Show(Arguments):
+    pass
+
+
+class Clear(Arguments):
+    what: Literal["all", "media", "segments", "work"] = "all"
+    yes: bool = False
+    """really do it; without it the answer only tells what would go"""
+
+
+def module(running: Callable[[], list[str]]) -> Module:
+    def show(_arguments: Show) -> dict:
+        return {"folder": str(paths.cache_dir()), **{kind: _weigh(kind) for kind in KINDS}}
+
+    def clear(arguments: Clear) -> dict:
+        kinds = KINDS if arguments.what == "all" else (arguments.what,)
+        going = {kind: _weigh(kind) for kind in kinds}
+        if arguments.yes:
+            if jobs := running():
+                raise CadrikaError(
+                    "busy", "a job may be using the cache", retryable=True, details=[{"jobs": jobs}]
+                )
+            for kind in kinds:
+                shutil.rmtree(paths.cache_dir() / kind, ignore_errors=True)
+        return {"cleared": arguments.yes, **going}
+
+    return Module(
+        "cache",
+        (
+            Tool("cache.show", "What this machine keeps to render faster", "system", Show, show),
+            Tool("cache.clear", "Empty it: all of it is made again", "system", Clear, clear),
+        ),
+    )

@@ -39,7 +39,12 @@ MENU = {
     "sheet.times": ("at! recording sheet", False),
     "speech.install": ("source", False),
     "speech.transcribe": ("media", True),
+    "sheet.approve": ("seen! sheet", True),
     "render.start": ("sheet", False),
+    "render.final": ("sheet height", False),
+    "render.light": ("sheet", False),
+    "cache.show": ("", False),
+    "cache.clear": ("what yes", False),
 }
 OPTIONS = {"dry_run", "expected_revision", "key", "batch", "agent"}
 

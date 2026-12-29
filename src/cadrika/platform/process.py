@@ -34,7 +34,9 @@ def run(command: list[str | Path], *, cwd: Path | None = None) -> Done:
 class Child:
     """A long program in a process group of its own, both of its outputs read as they come."""
 
-    def __init__(self, command: list[str | Path], on_line: Callable[[str], None]) -> None:
+    def __init__(
+        self, command: list[str | Path], on_line: Callable[[str], None], folder: Path | None = None
+    ) -> None:
         group = (
             {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
             if sys.platform == "win32"
@@ -47,6 +49,7 @@ class Child:
             stderr=subprocess.PIPE,
             encoding="utf-8",
             errors="replace",
+            cwd=folder,
             **group,
         )
         self._err: list[str] = []
