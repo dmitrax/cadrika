@@ -188,14 +188,17 @@ def reject(project: Project, arguments: Reject) -> dict:
 def _conflicts(project: Project, cuts: list[Cut]) -> list[dict]:
     """Whoever proposes hundreds of cuts at once has not looked at each: a protected range
     holds against all of them. `sheet.cut` is for the one that is meant."""
-    return [
-        {**_show(cut), "protected": keep.id, "why_protected": keep.reason}
-        for cut in cuts
-        for keep in project.protected.values()
-        if keep.recording_id == cut.recording_id
-        and keep.src_in < cut.src_out
-        and cut.src_in < keep.src_out
-    ]
+    found = []
+    for keep in project.protected.values():
+        for cut in cuts:
+            if cut.recording_id != keep.recording_id:
+                continue
+            # On the same frames as the cut: two ranges that meet must not seem to overlap.
+            rate = project.sheets[cut.sheet_id].rate
+            src_in, src_out = on_frames(rate, keep.src_in, keep.src_out, keep.src_out)
+            if src_in < cut.src_out and cut.src_in < src_out:
+                found.append({**_show(cut), "protected": keep.id, "why_protected": keep.reason})
+    return found
 
 
 def _code(project: Project, sheet: Sheet, cuts: list[Cut]) -> str:

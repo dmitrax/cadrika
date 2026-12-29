@@ -82,7 +82,7 @@ def test_nothing_is_applied_unseen(one, propose):
 
 def test_a_protected_range_holds(one, propose):
     propose((1, 2), (3, 4), (4.5, 5))
-    kept = one("protect.add", src_in=2, src_out="3.01", reason="meant")["protected"]
+    kept = one("protect.add", src_in=2, src_out="3.1", reason="meant")["protected"]
     seen = one("cuts.preview")
     # A cut may end where the protected range begins.
     assert [(item["src"], item["protected"]) for item in seen["conflicts"]] == [
@@ -94,6 +94,17 @@ def test_a_protected_range_holds(one, propose):
     assert one("cuts.apply", seen=one("cuts.preview")["seen"])["applied"] == 2
     # One cut that is meant is not made in bulk.
     assert one("sheet.cut", src_in=3, src_out=4, reason="meant")["removed_frames"] == 30
+
+
+def test_a_cut_and_a_protected_range_may_meet_between_two_frames(one, propose):
+    """Both name 3.01 s, and the cut ends on the frame after it or before it."""
+    for at, frame in (("3.01", 90), ("4.02", 121)):
+        propose((float(at) - 0.5, float(at)))
+        one("protect.add", src_in=at, src_out=float(at) + 0.3, reason="meant")
+        seen = one("cuts.preview")
+        assert seen["conflicts"] == []
+        assert one("cuts.apply", seen=seen["seen"])["ok"]
+        assert frame in [first for first, _length in pieces(one)]
 
 
 def test_a_rejected_cut_does_not_come_back(one, propose):
