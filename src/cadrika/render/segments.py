@@ -127,6 +127,8 @@ def render(segment: Segment, target: Path, monitor: Monitor = SILENT) -> Content
     try:
         ffmpeg(
             [
+                # Not in the key: they change the load of the machine and not one byte.
+                *("-filter_complex_threads", "2", "-threads", "2"),
                 *inputs(segment, segment.source.video),
                 *("-/filter_complex", text, "-map", "[v]"),
                 *encoding(segment.rate, segment.look),
