@@ -118,6 +118,7 @@ def sample() -> model.Project:
                 "src_asked_out": 720000,
                 "manual_edge": True,
                 "reason": "a cough over the answer",
+                "doubt": "no silence before it",
                 "state": "proposed",
             },
         ],
@@ -150,6 +151,12 @@ def sample() -> model.Project:
                     }
                 ],
                 "art": {"path": "art/title.png", "sha256": SUM},
+            }
+        ],
+        "chapters": [
+            {
+                **{"id": "chapter_1", "sheet_id": "sheet_main", "recording_id": "rec_solo"},
+                **{"src_at": 80080, "title": "The beginning"},
             }
         ],
         "transcripts": [
@@ -206,7 +213,7 @@ def sample() -> model.Project:
     }
     return model.Project.model_validate(
         {
-            "schema_version": 2,
+            "schema_version": 3,
             "id": "project_sample",
             "name": "sample",
             "revision": 7,

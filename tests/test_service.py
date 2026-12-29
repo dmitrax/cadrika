@@ -47,6 +47,8 @@ MENU = {
         True,
     ),
     "scene.remove": ("scene!", True),
+    "chapters.set": ("chapters! recording sheet", True),
+    "chapters.text": ("sheet", False),
     "review.frames": ("src_in src_out changes_over sheet", False),
     "speech.install": ("source", False),
     "speech.transcribe": ("media", True),

@@ -188,21 +188,20 @@ class Times(Arguments):
     """may be left out when there is only one"""
 
 
-def times(project: Project, arguments: Times) -> dict:
-    """Where moments of a recording are in the film. A moment that was cut out is found at the
-    next one that was not, and says so."""
-    sheet: Sheet = only(project.sheets, arguments.sheet, "sheet")
-    recording = only(project.recordings, arguments.recording, "recording")
+def in_film(
+    project: Project, sheet: Sheet, recording_id: str, moments: list[int]
+) -> list[tuple[int | None, bool]]:
+    """Where moments of a recording are in the film, in ticks. A moment that was cut out is
+    found at the next one that was not, and says so."""
     kept, start = [], 0
     for clip in (project.clips[name] for name in sheet.main):
         if clip.enabled:
             length = clip.out_frames * time.frame_ticks(sheet.rate)
-            if clip.recording_id == recording.id:
+            if clip.recording_id == recording_id:
                 kept.append((clip.src_in, clip.src_in + length, start))
             start += length
-    answer = []
-    for asked in arguments.at:
-        moment = time.parse_clock(asked)
+    found = []
+    for moment in moments:
         # The nearest that is left, and of two copies the first in the film.
         left = [
             (max(0, src_in - moment), out + max(0, moment - src_in))
@@ -210,9 +209,21 @@ def times(project: Project, arguments: Times) -> dict:
             if end > moment
         ]
         late, film = min(left, default=(0, None))
-        shown = None if film is None else time.format_clock(film)
-        answer.append({"at": asked, "film": shown, "cut": film is None or late > 0})
-    return {"times": answer}
+        found.append((film, film is None or late > 0))
+    return found
+
+
+def times(project: Project, arguments: Times) -> dict:
+    sheet: Sheet = only(project.sheets, arguments.sheet, "sheet")
+    recording = only(project.recordings, arguments.recording, "recording")
+    moments = [time.parse_clock(asked) for asked in arguments.at]
+    found = in_film(project, sheet, recording.id, moments)
+    return {
+        "times": [
+            {"at": asked, "film": None if film is None else time.format_clock(film), "cut": cut}
+            for asked, (film, cut) in zip(arguments.at, found, strict=True)
+        ]
+    }
 
 
 MODULE = Module(

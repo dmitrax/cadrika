@@ -1,4 +1,4 @@
-"""The project: one file every render is derived from. This is schema version 2.
+"""The project: one file every render is derived from. This is schema version 3.
 
 Names say whose time a number is: `src_*` are ticks of a recording, `out_*` are frames of a
 sheet. Ranges are half-open. A field that is not described here is an error, not a surprise
@@ -15,7 +15,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from cadrika.core import time
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def new_id(kind: str) -> str:
@@ -199,6 +199,8 @@ class Cut(Entity):
     manual_edge: bool = False
     words: WordRange | None = None
     reason: Text
+    doubt: str = ""
+    """why the join may be heard, for the one who approves the film; empty when it should not"""
     state: Literal["proposed", "applied", "restored", "rejected"] = "applied"
 
 
@@ -273,6 +275,17 @@ class Scene(Entity):
     art: Art | None = None
 
 
+class Chapter(Entity):
+    """Where a part of the film begins, on the time of the recording: a cut moves it with what
+    is said there."""
+
+    id: Text
+    sheet_id: Text
+    recording_id: Text
+    src_at: Whole
+    title: Text
+
+
 class Transcript(Entity):
     """The words are in a file of their own, which never changes."""
 
@@ -323,7 +336,7 @@ class Approval(Entity):
     id: Text
     subject_id: Text
     decision: Literal["approved", "rejected"]
-    method: Literal["v1", "v2"] = "v2"
+    method: Literal["v1", "v2", "v3"] = "v3"
     sha256: Sha256
     by: Author
     channel: Text
@@ -335,7 +348,7 @@ class Approval(Entity):
 
 
 class Project(Entity):
-    schema_version: Literal[2] = SCHEMA_VERSION
+    schema_version: Literal[3] = SCHEMA_VERSION
     id: Text
     name: Text
     revision: Whole = 0
@@ -347,6 +360,7 @@ class Project(Entity):
     protected: dict[str, Protected] = Field(default_factory=dict)
     masks: dict[str, Mask] = Field(default_factory=dict)
     scenes: dict[str, Scene] = Field(default_factory=dict)
+    chapters: dict[str, Chapter] = Field(default_factory=dict)
     transcripts: dict[str, Transcript] = Field(default_factory=dict)
     participants: dict[str, Participant] = Field(default_factory=dict)
     comments: dict[str, Comment] = Field(default_factory=dict)
@@ -356,7 +370,7 @@ class Project(Entity):
 # What an undo brings back, and what it leaves alone.
 EDITED = (
     *("media", "recordings", "sheets", "clips", "cuts", "protected", "transcripts"),
-    *("masks", "scenes", "participants"),
+    *("masks", "scenes", "chapters", "participants"),
 )
 SAID = ("comments", "approvals")
 SECTIONS = EDITED + SAID

@@ -559,20 +559,25 @@ def test_another_old_copy_is_not_overwritten(folder, next_version):
     assert (folder.path / f"project.pre-v{SCHEMA_VERSION}-2.json").read_bytes() == old
 
 
-def test_a_project_of_version_1_becomes_version_2(tmp_path):
-    """The real step, on the frozen file and with an edit on top."""
+@pytest.mark.parametrize("version", [1, 2])
+def test_an_older_project_becomes_version_3(tmp_path, version):
+    """The real steps, on the frozen files and with an edit on top."""
     folder = ProjectFolder(tmp_path / "project")
     folder.path.mkdir()
-    old = (Path(__file__).parent / "data" / "project_v1.json").read_bytes()
+    old = (Path(__file__).parent / "data" / f"project_v{version}.json").read_bytes()
     folder.file.write_bytes(old)
-    assert folder.load().masks == {}
+    assert folder.load().chapters == {}
     assert folder.file.read_bytes() == old, "reading writes nothing"
     folder.commit(rename("new"), Call("test"))
     raw = json.loads(folder.file.read_bytes())
-    assert (raw["schema_version"], raw["masks"], raw["scenes"]) == (2, {}, {})
-    assert (folder.path / "project.pre-v1.json").read_bytes() == old
+    assert (raw["schema_version"], raw["chapters"]) == (3, {})
+    assert {cut["doubt"] for cut in raw["cuts"].values()} == {""}
+    assert len(raw["masks"]) == len(raw["scenes"]) == version - 1
+    assert (folder.path / f"project.pre-v{version}.json").read_bytes() == old
     folder.undo(Call("test"))
     before = json.loads(old)
+    for cut in before["cuts"].values():
+        cut["doubt"] = ""
     after = json.loads(folder.file.read_bytes())
     for name in before.keys() - {"schema_version", "revision"}:
         assert after[name] == before[name], name

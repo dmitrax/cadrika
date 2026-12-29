@@ -8,6 +8,7 @@ approval as it was, and any other edit ends it.
 import hashlib
 import json
 
+from cadrika.core.chapters import of_sheet
 from cadrika.core.errors import CadrikaError
 from cadrika.core.model import Approval, Author, Project, Sheet, new_id
 
@@ -15,8 +16,8 @@ SHORT = 12
 
 
 def digest(project: Project, sheet: Sheet) -> str:
-    """The method `v2` of `Approval`: another way to count gets another name. What was said by
-    `v1`, before there were masks and scenes, is about another film."""
+    """The method `v3` of `Approval`: another way to count gets another name. What was said by
+    `v1` and `v2`, before there were scenes or chapters, is about another film."""
     shown = []
     for clip in (project.clips[name] for name in sheet.main):
         if clip.enabled:
@@ -33,7 +34,9 @@ def digest(project: Project, sheet: Sheet) -> str:
     ]
     layers.sort(key=lambda item: json.dumps(item, sort_keys=True))
     canvas = [sheet.canvas.width, sheet.canvas.height] if sheet.canvas else None
-    text = json.dumps([sheet.rate, canvas, shown, layers], sort_keys=True, separators=(",", ":"))
+    titles = [[item.recording_id, item.src_at, item.title] for item in of_sheet(project, sheet)]
+    parts = [sheet.rate, canvas, shown, layers, titles]
+    text = json.dumps(parts, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -41,7 +44,7 @@ def holds(project: Project, sheet: Sheet) -> Approval | None:
     """The last word about this sheet, when it was a yes to what the sheet is now."""
     said = [item for item in project.approvals.values() if item.subject_id == sheet.id]
     last = max(said, key=lambda item: (item.at, item.revision), default=None)
-    if last is None or (last.decision, last.method) != ("approved", "v2"):
+    if last is None or (last.decision, last.method) != ("approved", "v3"):
         return None
     return last if last.sha256 == digest(project, sheet) else None
 

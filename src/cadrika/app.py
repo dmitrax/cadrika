@@ -3,7 +3,7 @@
 import sys
 
 from cadrika.adapters import cli
-from cadrika.core import cuts, looks
+from cadrika.core import chapters, cuts, looks
 from cadrika.core import sheets as core_sheets
 from cadrika.ffmpeg import setup
 from cadrika.jobs import queue
@@ -24,6 +24,7 @@ def build() -> Service:
             core_sheets.MODULE,
             cuts.MODULE,
             looks.MODULE,
+            chapters.MODULE,
             scenes.MODULE,
             transcribe.module(library.voice),
             reading.MODULE,

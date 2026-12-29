@@ -16,8 +16,14 @@ def _masks_and_scenes(raw: dict) -> dict:
     return raw | {"masks": {}, "scenes": {}}
 
 
+def _chapters_and_doubts(raw: dict) -> dict:
+    """Version 3 has chapters, and a cut can say why its join may be heard."""
+    cuts = {name: cut | {"doubt": ""} for name, cut in raw["cuts"].items()}
+    return raw | {"chapters": {}, "cuts": cuts}
+
+
 # STEPS[0] turns version 1 into version 2.
-STEPS: tuple[Step, ...] = (_masks_and_scenes,)
+STEPS: tuple[Step, ...] = (_masks_and_scenes, _chapters_and_doubts)
 
 
 def version_of(raw: object, current: int) -> int:

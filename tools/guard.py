@@ -65,6 +65,8 @@ LISTED_FILES: frozenset[str] = frozenset(
         "tests/data/project_v1.json",
         # The same for version 2.
         "tests/data/project_v2.json",
+        # The same for version 3.
+        "tests/data/project_v3.json",
         # Words a speaker fills a pause with, one on a line.
         "src/cadrika/montage/fillers_ru.txt",
     ]

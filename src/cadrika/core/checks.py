@@ -98,6 +98,9 @@ def _references(project: Project):
         yield scene.id, "sheets", scene.sheet_id
         for window in scene.windows:
             yield scene.id, "media", window.media_id
+    for chapter in project.chapters.values():
+        yield chapter.id, "sheets", chapter.sheet_id
+        yield chapter.id, "recordings", chapter.recording_id
     for transcript in project.transcripts.values():
         yield transcript.id, "media", transcript.media_id
 
@@ -147,6 +150,9 @@ def _check_ranges(project: Project, report: Report) -> None:
         for entity in getattr(project, section).values():
             if not entity.src_in < entity.src_out <= lengths[entity.recording_id]:
                 note("wrong_range", entity.id, "the range is empty or leaves its recording")
+    for chapter in project.chapters.values():
+        if chapter.src_at >= lengths[chapter.recording_id]:
+            note("past_end", chapter.id, "the chapter begins after its recording")
     for comment in project.comments.values():
         if comment.src_out is not None and comment.src_out <= comment.src_in:
             note("wrong_range", comment.id, "the range is empty")

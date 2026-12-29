@@ -175,6 +175,8 @@ HUGE = 10**12
             change("scenes.x", lambda all_: all_["scene_1"].model_copy(update={"id": "x"})),
             "two_scenes",
         ),
+        (change("chapters.chapter_1.src_at", HUGE), "past_end"),
+        (change("chapters.chapter_1.sheet_id", "nowhere"), "no_entity"),
         (change("approvals.approval_1.by", model.Author(**AGENT)), "not_a_person"),
     ],
 )
