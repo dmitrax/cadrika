@@ -5,12 +5,13 @@ import json
 from fractions import Fraction
 from pathlib import Path
 
+import numpy as np
 import pytest
 import video_lab
 from video_lab import HEIGHT, WIDTH
 
 from cadrika.core.time import TICKS
-from cadrika.render import layers
+from cadrika.render import layers, review
 from cadrika.store.folder import ProjectFolder
 
 
@@ -273,7 +274,9 @@ def test_both_sides_of_every_change_are_shown(cadrika, tmp_path):
     video_lab.run(
         [
             *(*video_lab.FFMPEG, "-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=6"),
-            *("-vf", "drawbox=0:0:320:180:white:fill:enable='between(t,2,3.99)'"),
+            "-vf",
+            "drawbox=0:170:40:10:black:fill,drawbox=4:174:3:4:white:fill,"
+            "drawbox=10:174:3:4:white:fill,drawbox=0:0:320:180:white:fill:enable='between(t,2,3.99)'",
             *("-c:v", "libx264", "-pix_fmt", "yuv420p", path),
         ]
     )
@@ -293,7 +296,7 @@ def test_both_sides_of_every_change_are_shown(cadrika, tmp_path):
     assert page.count("<img") == 8 and "the picture changes" in page
     windows = tmp_path / "windows.json"
     windows.write_text(json.dumps([{"source": box(0, 0, 320, 180), "place": box(0, 0, 320, 180)}]))
-    scene = cadrika("scene.add", src_in=1, src_out=3, windows=windows)["scene"]
+    scene = cadrika("scene.add", src_in=1, src_out="2.5", windows=windows)["scene"]
     moved = cadrika("review.frames")["moved"]
     assert [(item["scene"], item["window"], item["src"][:9]) for item in moved] == [
         (scene["id"], 0, "0:00:02.0")
@@ -305,3 +308,28 @@ def test_edges_of_boxes():
 
     assert layers._even(Box(x=33, y=3, width=30, height=10), 128, 32) == (32, 2, 32, 12)
     assert layers._even(Box(x=120, y=20, width=7, height=12), 128, 32) == (120, 20, 8, 12)
+
+
+def corners(count):
+    """A corner of a tile: a name that stands still, and noise beside it for a person."""
+    chance = np.random.default_rng(1)
+    made = chance.integers(0, 255, (count, 20, 200), dtype=np.uint8)
+    made[:, 4:16, :60] = 20
+    made[:, 6:14, 4:56:4] = 240
+    return made
+
+
+def test_people_beside_a_name_are_not_a_move():
+    seen = corners(40)
+    assert review.left_alone(seen.reshape(40, -1)) is None
+    # One spoiled picture is not a move either.
+    seen[10] = 255
+    assert review.left_alone(seen.reshape(40, -1)) is None
+    seen[25:] = np.roll(seen[25:], 90, axis=2)
+    assert review.left_alone(seen.reshape(40, -1)) == 25
+
+
+def test_with_no_name_there_is_nothing_to_follow():
+    noise = np.random.default_rng(1).integers(0, 255, (40, 4000), dtype=np.uint8)
+    assert review.left_alone(noise) is None
+    assert review.left_alone(np.full((40, 4000), 90, dtype=np.uint8)) is None

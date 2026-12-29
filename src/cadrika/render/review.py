@@ -23,9 +23,14 @@ from cadrika.render.segments import Segment
 from cadrika.render.sheets import Sources, plan
 
 STAMP = re.compile(r"pts_time:([0-9.]+)")
-# The name under a tile of a call: its left lower corner, as parts of the tile.
-NAME_WIDE, NAME_HIGH = Fraction(2, 5), Fraction(1, 14)
-ALIKE = 0.7
+# The name under a tile of a call lies over the picture, so nobody can cover it: its first
+# letters, in the left lower corner, as parts of the tile. More of the corner would be the wall
+# behind a person, and a raised hand would look like a move.
+NAME_WIDE, NAME_HIGH = Fraction(1, 16), Fraction(1, 22)
+# Steps of grey: what still counts as the same, and the least between letters and their ground.
+STILL, OUTLINE = 20, 60
+# The part of the time a name is there, and the part of it that must be left to know it.
+MOSTLY, HALF = 0.6, 0.5
 
 
 class Frames(Arguments):
@@ -131,34 +136,54 @@ def _leaves(runs: list[Segment], scene: Scene, number: int, monitor: Monitor) ->
     box = scene.windows[number].source
     wide = max(8, time.half_up(box.width * NAME_WIDE)) // 2 * 2
     high = max(8, time.half_up(box.height * NAME_HIGH)) // 2 * 2
-    first = None
-    for run in runs:
-        start = Fraction(run.clip.src_in, time.TICKS)
-        length = Fraction(run.clip.out_frames * run.rate[1], run.rate[0])
-        with sound.workspace() as folder:
-            ffmpeg(
-                [
-                    *("-ss", seconds(start), "-t", seconds(length), "-i", run.source.video),
-                    *("-map", "0:V:0", "-vf"),
-                    f"fps=2:start_time=0,crop={wide}:{high}:{box.x}:{box.y + box.height - high},"
-                    "format=gray",
-                    *("-f", "rawvideo", folder / "names"),
-                ],
-                counts="out_time_us",
-                monitor=monitor,
-            )
-            data = np.fromfile(folder / "names", dtype=np.uint8)
-        for step, name in enumerate(data.reshape(-1, high * wide).astype(np.float32)):
-            first = name if first is None else first
-            if _alike(first, name) < ALIKE:
-                return time.format_clock(run.clip.src_in + step * time.TICKS // 2)
+    # One pass over all of the scene, however many cuts there are in it.
+    first = runs[0].clip.src_in
+    length = max(run.clip.src_in + _ticks(run) for run in runs) - first
+    with sound.workspace() as folder:
+        ffmpeg(
+            [
+                *("-ss", seconds(Fraction(first, time.TICKS))),
+                *("-t", seconds(Fraction(length, time.TICKS)), "-i", runs[0].source.video),
+                *("-map", "0:V:0", "-vf"),
+                f"fps=2:start_time=0,crop={wide}:{high}:{box.x}:{box.y + box.height - high},"
+                "format=gray",
+                *("-f", "rawvideo", folder / "names"),
+            ],
+            counts="out_time_us",
+            monitor=monitor,
+        )
+        seen = np.fromfile(folder / "names", dtype=np.uint8).reshape(-1, high * wide)
+    when = [first + step * time.TICKS // 2 for step in range(len(seen))]
+    shown = [
+        step
+        for step, moment in enumerate(when)
+        if any(0 <= moment - run.clip.src_in < _ticks(run) for run in runs)
+    ]
+    gone = left_alone(seen[shown]) if shown else None
+    return None if gone is None else time.format_clock(when[shown[gone]])
+
+
+def _ticks(run: Segment) -> int:
+    return run.clip.out_frames * time.frame_ticks(run.rate)
+
+
+def left_alone(seen: np.ndarray) -> int | None:
+    """The first of the pictures of a corner in which its name is no longer there.
+
+    People move beside a name and behind it, so only what stands still most of the time is
+    compared. Where nothing with an outline stands still there is no name to follow.
+    """
+    usual = np.median(seen, axis=0)
+    near = np.abs(seen - usual) < STILL
+    name = near.mean(axis=0) > MOSTLY
+    if name.mean() < 0.02 or np.ptp(usual[name]) < OUTLINE:
+        return None
+    lost = near[:, name].mean(axis=1) < HALF
+    # One picture may be spoiled by a flash. Two in a row, or the last one, are not.
+    for at in np.flatnonzero(lost):
+        if at + 1 == len(lost) or lost[at + 1]:
+            return int(at)
     return None
-
-
-def _alike(one: np.ndarray, other: np.ndarray) -> float:
-    a, b = one - one.mean(), other - other.mean()
-    size = float(np.sqrt((a @ a) * (b @ b)))
-    return float(a @ b) / size if size else float(np.array_equal(one, other))
 
 
 def _page(rows: list[dict]) -> str:
