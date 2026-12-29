@@ -292,6 +292,8 @@ def test_both_sides_of_every_change_are_shown(cadrika, tmp_path):
     # Frames of the film: a second is cut off its beginning.
     assert names == [24, 25, 74, 75, 87, 88, 99, 100] or names == [24, 25, 74, 75, 86, 87, 99, 100]
     assert answer["frames"] == 8 and answer["moved"] == []
+    assert [len(item["shows"]) for item in answer["overview"]] == [8]
+    assert Path(answer["overview"][0]["file"]).stat().st_size > 0
     page = Path(answer["page"]).read_text(encoding="utf-8")
     assert page.count("<img") == 8 and "the picture changes" in page
     windows = tmp_path / "windows.json"
@@ -301,6 +303,17 @@ def test_both_sides_of_every_change_are_shown(cadrika, tmp_path):
     assert [(item["scene"], item["window"], item["src"][:9]) for item in moved] == [
         (scene["id"], 0, "0:00:02.0")
     ]
+
+
+def test_a_recording_is_looked_at_as_it_came(one):
+    cadrika = one("30000/1001")
+    cadrika("sheet.cut", src_in=0, src_out=2, reason="x")
+    answer = cadrika("media.look", at="0,1.5,5.99")
+    assert answer["source_size"] == [WIDTH, HEIGHT] and answer["times_smaller"] == 1
+    shown = [number(pictures(Path(item["file"]))[0]) for item in answer["pictures"]]
+    assert shown == [0, 44, 179]
+    error = cadrika("media.look", at="1,7,1:00")["error"]
+    assert (error["code"], [item["at"] for item in error["details"]]) == ("outside", ["7", "1:00"])
 
 
 def test_edges_of_boxes():

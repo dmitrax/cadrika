@@ -6,6 +6,7 @@ frames misses it. So both sides of every change are here, as the viewer would se
 
 import html
 import re
+import shutil
 from fractions import Fraction
 from pathlib import Path
 
@@ -29,6 +30,8 @@ STAMP = re.compile(r"pts_time:([0-9.]+)")
 NAME_WIDE, NAME_HIGH = Fraction(1, 16), Fraction(1, 22)
 # Steps of grey: what still counts as the same, and the least between letters and their ground.
 STILL, OUTLINE = 20, 60
+# Frames on one overview, and how wide it is: a wider picture is made smaller on the way.
+ACROSS, DOWN, WIDEST = 3, 4, 1568
 # The part of the time a name is there, and the part of it that must be left to know it.
 MOSTLY, HALF = 0.6, 0.5
 
@@ -186,6 +189,40 @@ def left_alone(seen: np.ndarray) -> int | None:
     return None
 
 
+def _overview(folder: Path, rows: list[dict], monitor: Monitor) -> list[dict]:
+    """The same frames a dozen at a time, for those who open pictures one by one."""
+    each, target = ACROSS * DOWN, folder / "overview"
+    target.mkdir(exist_ok=True)
+    for old in target.glob("*.jpg"):
+        old.unlink()
+    if not rows:
+        return []
+    with sound.workspace() as work:
+        listing = work / "frames.ffconcat"
+        # Our own names: digits and a dot, nothing to quote. The folder may be called anything.
+        for row in rows:
+            shutil.copy(folder / row["file"], work)
+        lines = [f"file {row['file']}\nduration 1" for row in rows]
+        listing.write_text("\n".join(["ffconcat version 1.0", *lines]) + "\n", encoding="utf-8")
+        ffmpeg(
+            [
+                *("-f", "concat", "-i", listing, "-fps_mode", "passthrough", "-vf"),
+                f"scale={WIDEST // ACROSS // 2 * 2}:-2,tile={ACROSS}x{DOWN}",
+                *("-start_number", "1", "-q:v", "3", target / "%03d.jpg"),
+            ],
+            monitor=monitor,
+        )
+    return [
+        {
+            "file": str(target / f"{number:03}.jpg"),
+            "shows": [
+                f"{row['film']} ({row['src']}) {row['what']}" for row in rows[start : start + each]
+            ],
+        }
+        for number, start in enumerate(range(0, len(rows), each), 1)
+    ]
+
+
 def _page(rows: list[dict]) -> str:
     shown = "\n".join(
         f'<figure><img src="{html.escape(row["file"])}" loading="lazy"><figcaption>'
@@ -238,6 +275,7 @@ def module(sources: Sources) -> Module:
         return {
             "page": str(folder / "index.html"),
             "frames": len(rows),
+            "overview": _overview(folder, rows, monitor),
             "seen": code,
             "moved": moved(planned, project, sheet, monitor),
         }

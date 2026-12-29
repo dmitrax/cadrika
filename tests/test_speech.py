@@ -2,15 +2,18 @@
 it hears in real speech is measured on real calls, outside the repository."""
 
 import hashlib
+import io
+import random
 
 import numpy as np
 import pytest
 from conftest import sound, write
 
+from cadrika.adapters import cli
 from cadrika.core import time, words
 from cadrika.core.errors import CadrikaError
 from cadrika.core.words import Word, Words
-from cadrika.montage import fillers, pauses
+from cadrika.montage import fillers, pauses, reading
 from cadrika.platform import models
 from cadrika.speech import edges, gigaam, transcribe
 from cadrika.store.folder import ProjectFolder
@@ -210,6 +213,64 @@ def test_the_same_filler_however_it_is_written():
     # Every line of the list is a word, and none of them is empty after the marks are gone.
     assert all(known)
     assert len(known) == 12
+
+
+def test_what_was_said_is_read_by_numbers(talk, hear):
+    one = talk(*CALL)
+    assert one("words.read")["error"]["code"] == "no_words"
+    hear(*HEARD)
+    transcript = one("speech.transcribe")["transcript"]
+    answer = one("words.read")
+    assert (answer["transcript"], answer["words"], answer["next"]) == (transcript, 11, None)
+    first = answer["lines"][0].split("  ")
+    assert (first[0], first[2]) == ("0-1", "One, two.")
+    assert answer["lines"][1].endswith("  Mm-hmm.  (0.7)")
+    # On the sheet as it is now, what was cut is one mark, whatever was said there.
+    one("sheet.cut", src_in="2.2", src_out=6, reason="x")
+    film = one("words.read", film=True)["lines"]
+    assert film[0].startswith("0-1  ") and film[1] == "2-5  cut"
+    assert film[2].split("  ")[2] == "five"
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_every_word_is_read_once(seed):
+    order = random.Random(seed)
+    spoken, at = [], 0
+    for number in range(400):
+        at += order.choice((0, 0, 10, 100, 900)) * 240
+        end = at + order.randrange(1, 500) * 240
+        text = f"w{number}{order.choice(('', '', '', '.', '?', ','))}"
+        spoken.append(Word(text=text, src_in=at, src_out=end, raw_in=at, raw_out=end))
+        at = end
+    left = [order.random() < 0.9 for _ in spoken]
+    found = reading.lines(spoken, left)
+    assert [n for first, last, _ in found for n in range(first, last + 1)] == list(range(400))
+    for first, last, text in found:
+        if left[first]:
+            assert all(left[first : last + 1])
+            assert text.split("  ")[2].split() == [word.text for word in spoken[first : last + 1]]
+        else:
+            assert not any(left[first : last + 1]) and text == f"{first}-{last}  cut"
+
+
+def test_a_page_begins_where_the_last_one_ended(talk, hear):
+    one = talk(*CALL)
+    hear(*[said((f" word{n}.", 0.1 + n / 50)) for n in range(60)])
+    one("speech.transcribe")
+    whole, pages, first = one("words.read")["lines"], [], 0
+    while first is not None:
+        page = one("words.read", first=first, characters=200)
+        pages += page["lines"]
+        first = page["next"]
+    assert pages == whole and len(whole) == 60
+
+
+def test_words_are_printed_as_they_are_where_they_can_be(monkeypatch):
+    for encoding, shown in (("utf-8", "\u00e9"), ("cp1252", "\\u00e9")):
+        out = io.TextIOWrapper(io.BytesIO(), encoding=encoding)
+        monkeypatch.setattr("sys.stdout", out)
+        cli._print({"text": "\u00e9"}, None)
+        assert shown in out.buffer.getvalue().decode(encoding)
 
 
 def test_times_of_the_film(cadrika, films):

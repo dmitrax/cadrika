@@ -29,6 +29,12 @@ class Arguments(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, use_attribute_docstrings=True)
 
 
+class Files(Protocol):
+    """The folder of a project, to read from."""
+
+    path: Path
+
+
 class JobContext(Protocol):
     """What long work may touch: the project, one way to change it, and its own folder."""
 
@@ -52,12 +58,13 @@ class Tool:
     What `run` gets depends on the kind: `system` the arguments alone, `read` and `write` the
     project and the arguments, `job` a context for long work. A `write` changes the project it
     is given, which is a copy, and returns its answer: a dry run is the same call, not saved.
+    `files` is a `read` that also gets the folder, for what lies beside the project file.
     `folder` is for the service itself. `changes` says whether the project may become another.
     """
 
     name: str
     summary: str
-    kind: Literal["system", "read", "write", "job", "folder"]
+    kind: Literal["system", "read", "files", "write", "job", "folder"]
     arguments: type[Arguments]
     run: Callable[..., dict]
     changes: bool = False

@@ -7,8 +7,8 @@ from cadrika.core import cuts, looks
 from cadrika.core import sheets as core_sheets
 from cadrika.ffmpeg import setup
 from cadrika.jobs import queue
-from cadrika.media import library
-from cadrika.montage import fillers, pauses, scenes
+from cadrika.media import library, look
+from cadrika.montage import fillers, pauses, reading, scenes
 from cadrika.render import cache, review
 from cadrika.render import sheets as render_sheets
 from cadrika.service import Service
@@ -20,11 +20,13 @@ def build() -> Service:
         [
             setup.MODULE,
             library.MODULE,
+            look.MODULE,
             core_sheets.MODULE,
             cuts.MODULE,
             looks.MODULE,
             scenes.MODULE,
             transcribe.module(library.voice),
+            reading.MODULE,
             pauses.module(library.voice),
             fillers.module(library.voice),
             render_sheets.module(library.source),

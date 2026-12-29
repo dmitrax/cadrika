@@ -297,6 +297,8 @@ class Service:
             return tool.run(project, call, asked)
         if tool.kind == "read":
             return tool.run(project.load(), asked)
+        if tool.kind == "files":
+            return tool.run(project.load(), project, asked)
         if tool.kind == "write":
             return project.commit(lambda draft: tool.run(draft, asked), call)
         return self._start(project, tool, call, asked)

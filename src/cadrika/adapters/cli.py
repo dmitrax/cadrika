@@ -5,6 +5,7 @@ It knows no tool by name: the commands and their options are made from the menu 
 
 import argparse
 import json
+import sys
 import traceback
 from pathlib import Path
 
@@ -88,8 +89,10 @@ def parser(menu: list[dict]) -> argparse.ArgumentParser:
 
 
 def _print(answer: dict, indent: int | None) -> None:
-    # ASCII only: a console on Windows may not be able to print the rest.
-    print(json.dumps(answer, indent=indent), flush=True)
+    # Words of a call are six times longer as escapes, but not every console on Windows can
+    # print them.
+    plain = (sys.stdout.encoding or "").lower().replace("-", "") != "utf8"
+    print(json.dumps(answer, indent=indent, ensure_ascii=plain), flush=True)
 
 
 def main(service: Service, argv: list[str]) -> int:

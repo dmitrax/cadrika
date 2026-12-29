@@ -24,6 +24,8 @@ MENU = {
     "system.check": ("", False),
     "media.add": ("path!", True),
     "media.locate": ("path!", False),
+    "media.look": ("at! recording", False),
+    "words.read": ("first film characters recording sheet", False),
     "sheet.append": ("src_in src_out recording sheet", True),
     "sheet.cut": ("src_in! src_out! reason! recording sheet", True),
     "cuts.propose": ("cuts! recording sheet", True),
