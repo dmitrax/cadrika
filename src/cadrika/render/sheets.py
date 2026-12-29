@@ -231,10 +231,17 @@ def _told(planned: list[Segment], entries: list[cache.Entry], target: Path) -> d
     }
 
 
-def _finals(folder: Path, sheet: Sheet, wanted: str) -> list[Path]:
-    """The finals of the sheet as it is now, by the notes beside them, the newest last."""
+def _note(film: Path, wanted: str, told: dict) -> None:
+    """Of which sheet a film is. Written after it, so a film without a note is not finished."""
+    note = {"sheet": wanted, "size": film.stat().st_size, "sound": told}
+    write_atomic(film.with_suffix(".json"), json.dumps(note).encode())
+
+
+def films(folder: Path, sheet: Sheet, wanted: str, kind: str) -> list[Path]:
+    """The drafts or finals of the sheet as it is now, by the notes beside them, the newest
+    last."""
     found = []
-    for note in (folder / "renders").glob(f"{sheet.id}-*-final.json"):
+    for note in (folder / "renders").glob(f"{sheet.id}-*-{kind}.json"):
         told = json.loads(note.read_bytes())
         film = note.with_suffix(".mp4")
         if told["sheet"] == wanted and film.exists() and film.stat().st_size == told["size"]:
@@ -249,7 +256,9 @@ def module(sources: Sources) -> Module:
         planned = plan(project, sheet, sources, context)
         target = context.folder / "renders" / f"{sheet.id}-r{project.revision}-draft.mp4"
         entries, _none = _film(planned, context, target, _as_it_is)
-        seen = approvals.digest(project, sheet)[: approvals.SHORT]
+        full = approvals.digest(project, sheet)
+        _note(target, full, {})
+        seen = full[: approvals.SHORT]
         return _told(planned, entries, target) | {"draft": True, "seen": seen}
 
     def final(context: JobContext, arguments: Final) -> dict:
@@ -265,14 +274,13 @@ def module(sources: Sources) -> Module:
             target,
             lambda raw, track, monitor: sound.master(raw, track, samples, monitor),
         )
-        note = {"sheet": approved, "size": target.stat().st_size, "sound": told}
-        write_atomic(target.with_suffix(".json"), json.dumps(note).encode())
+        _note(target, approved, told)
         return _told(planned, entries, target) | {"sound": told}
 
     def light(context: JobContext, arguments: Start) -> dict:
         project = context.project()
         sheet = only(project.sheets, arguments.sheet, "sheet")
-        finals = _finals(context.folder, sheet, approvals.require(project, sheet))
+        finals = films(context.folder, sheet, approvals.require(project, sheet), "final")
         if not finals:
             raise CadrikaError(
                 "no_final", "there is no final of the sheet as it is now", hint="render.final"

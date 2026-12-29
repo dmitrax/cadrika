@@ -5,11 +5,14 @@ import hashlib
 import io
 import json
 import random
+import shlex
+from pathlib import Path
 
 import numpy as np
 import pytest
 from conftest import sound, write
 
+from cadrika import app
 from cadrika.adapters import cli
 from cadrika.core import time, words
 from cadrika.core.errors import CadrikaError
@@ -306,6 +309,32 @@ def test_words_are_cut_by_the_silence_around_them(quote, tmp_path):
     one("cuts.find_fillers")
     one("cuts.find_fillers")
     assert {clean["id"], inside["id"]} <= {cut["id"] for cut in one("cuts.list")["cuts"]}
+
+
+def test_the_page_to_approve_by(quote, tmp_path, capsys):
+    one, call = quote
+    call((0, 10, "five six"), (3, 5, "mm"))
+    one("cuts.apply", seen=one("cuts.preview")["seen"])
+    file = tmp_path / "chapters.json"
+    file.write_text(json.dumps([{"src_at": 0, "title": "One & <two>"}]))
+    one("chapters.set", chapters=file)
+    assert one("review.page")["error"]["code"] == "no_draft"
+    draft = one("render.start")
+    answer = one("review.page")
+    assert answer["seen"] == draft["seen"]
+    assert (answer["doubtful"], answer["meant"], answer["chapters"]) == (1, 1, 1)
+    page = Path(answer["page"])
+    text = page.read_text(encoding="utf-8")
+    film = text.split('src="')[1].split('"')[0]
+    assert (page.parent / film).resolve() == Path(draft["file"]).resolve()
+    assert "One &amp; &lt;two&gt;" in text and "five Six" in text
+    assert "no silence before" in text and answer["seen"] in text
+    # The line on the page is the one that works.
+    words = shlex.split(answer["to_approve"])[1:]
+    assert cli.main(app.build(), words) == 0
+    capsys.readouterr()
+    one("sheet.cut", src_in=0, src_out=1, reason="later")
+    assert one("review.page")["error"]["code"] == "no_draft"
 
 
 def test_a_wrong_quotation_is_refused(quote):
