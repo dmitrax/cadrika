@@ -10,8 +10,14 @@ from cadrika.core.errors import CadrikaError
 
 Step = Callable[[dict], dict]
 
+
+def _masks_and_scenes(raw: dict) -> dict:
+    """Version 2 can hide a part of a picture and show windows of it. Nothing had either."""
+    return raw | {"masks": {}, "scenes": {}}
+
+
 # STEPS[0] turns version 1 into version 2.
-STEPS: tuple[Step, ...] = ()
+STEPS: tuple[Step, ...] = (_masks_and_scenes,)
 
 
 def version_of(raw: object, current: int) -> int:

@@ -26,6 +26,7 @@ from cadrika.ffmpeg.run import Monitor, ffmpeg
 from cadrika.ffmpeg.streams import inspect, require_equal, verify
 from cadrika.platform.files import replacing, write_atomic
 from cadrika.render import cache, segments, sound
+from cadrika.render.layers import arrange
 from cadrika.render.segments import DRAFT, FINAL, Look, Segment
 
 Sources = Callable[[Media, Path, Monitor], Source]
@@ -58,13 +59,14 @@ def plan(
     found: dict[str, Source] = {}
     canvas = smaller(sheet.canvas, height) if height else sheet.canvas
     planned, start = [], 0
-    for clip in (project.clips[key] for key in sheet.main):
-        if not clip.enabled:
-            continue
+    for clip, over in arrange(project, sheet, context.folder):
         media_id = project.recordings[clip.recording_id].members[0].media_id
         if media_id not in found:
             found[media_id] = sources(project.media[media_id], context.folder, Monitor.of(context))
-        planned.append(Segment(found[media_id], clip, start, sheet.rate, canvas, look))
+        video = project.media[media_id].video
+        size = video.width, video.height
+        source = found[media_id]
+        planned.append(Segment(source, clip, start, sheet.rate, canvas, look, over, size))
         start += clip.out_frames
     return planned
 

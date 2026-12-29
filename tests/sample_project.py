@@ -127,6 +127,31 @@ def sample() -> model.Project:
                 "reason": "a silence that is meant",
             }
         ],
+        "masks": [
+            {
+                **{"id": "mask_link", "recording_id": "rec_solo", "media_id": "media_screen"},
+                **{"src_in": 80080, "src_out": 160160, "kind": "blur", "color": "#203040"},
+                "box": {"x": 100, "y": 40, "width": 300, "height": 24},
+                "reason": "an address that is not for everybody",
+            }
+        ],
+        "scenes": [
+            {
+                **{"id": "scene_1", "sheet_id": "sheet_main", "recording_id": "rec_solo"},
+                **{"src_in": 240240, "src_out": 480480, "background": "blurred", "dim": 40},
+                **{"color": "#102030", "fade_frames": 5},
+                "behind": {"x": 0, "y": 180, "width": 1920, "height": 540},
+                "windows": [
+                    {
+                        "media_id": "media_screen",
+                        "source": {"x": 0, "y": 180, "width": 960, "height": 540},
+                        "place": {"x": 640, "y": 360, "width": 640, "height": 360},
+                        "radius": 16,
+                    }
+                ],
+                "art": {"path": "art/title.png", "sha256": SUM},
+            }
+        ],
         "transcripts": [
             {
                 "id": "text_1",
@@ -170,6 +195,7 @@ def sample() -> model.Project:
                 "id": "approval_1",
                 "subject_id": "person_1",
                 "decision": "approved",
+                "method": "v1",
                 "sha256": SUM,
                 "by": HUMAN,
                 "channel": "cli",
@@ -180,7 +206,7 @@ def sample() -> model.Project:
     }
     return model.Project.model_validate(
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "id": "project_sample",
             "name": "sample",
             "revision": 7,

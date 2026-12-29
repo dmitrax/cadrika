@@ -59,7 +59,7 @@ class Staged(SampleRepo):
 
     def test_a_listed_file_opens_no_door_for_its_neighbours(self):
         listed = "tests/data/project_v1.json"
-        neighbours = """tests/data/project.json tests/data/project_v2.json tests/project_v1.json
+        neighbours = """tests/data/project.json tests/data/project_v3.json tests/project_v1.json
             tests/data/project_v1.json.bak data/tests/project_v1.json project_v1.json"""
         for name in (listed, *neighbours.split()):
             self.write(name, "{}\n")

@@ -23,7 +23,7 @@ ALLOWED = {
     "jobs": {"core", "platform"},
     "media": {"core", "platform", "ffmpeg"},
     "speech": {"core", "platform"},
-    "montage": {"core"},
+    "montage": {"core", "platform"},
     "render": {"core", "platform", "ffmpeg"},
     "service": {"core", "store", "jobs"},
     "adapters": {"service"},

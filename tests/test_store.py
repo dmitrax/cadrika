@@ -6,13 +6,15 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 from sample_project import AT, HUMAN, sample
 
 from cadrika.core import changes, sheets
 from cadrika.core.errors import CadrikaError
-from cadrika.core.model import Comment, new_id
+from cadrika.core.migrations import STEPS, upgrade
+from cadrika.core.model import SCHEMA_VERSION, Comment, new_id
 from cadrika.platform import files
 from cadrika.store import folder as store
 from cadrika.store.folder import Call, ProjectFolder, dump
@@ -489,12 +491,12 @@ def next_version(monkeypatch):
         return raw | {"name": raw["name"] + " upgraded"}
 
     def begin():
-        monkeypatch.setattr(store, "STEPS", (step,))
+        monkeypatch.setattr(store, "STEPS", (*STEPS, step))
         monkeypatch.setattr(
-            store, "upgrade", lambda raw: _upgrade(raw, (step,)) | {"schema_version": 1}
+            store,
+            "upgrade",
+            lambda raw: upgrade(raw, (*STEPS, step)) | {"schema_version": SCHEMA_VERSION},
         )
-
-    from cadrika.core.migrations import upgrade as _upgrade
 
     return begin
 
@@ -509,7 +511,7 @@ def test_an_upgrade_keeps_the_old_file_and_closes_the_journal(folder, next_versi
 
     project = folder._open()
     assert (project.name, project.revision) == ("sample upgraded", 9)
-    assert (folder.path / "project.pre-v1.json").read_bytes() == old
+    assert (folder.path / f"project.pre-v{SCHEMA_VERSION}.json").read_bytes() == old
     assert (folder.path / "journal-000008.jsonl").exists()
     assert folder.journal.header["reason"] == "upgraded"
 
@@ -528,7 +530,7 @@ def test_an_edit_lost_from_the_file_survives_the_upgrade(folder, next_version, m
     assert (project.name, project.participants["person_2"].name) == (
         *("sample upgraded", "last words"),
     )
-    assert b"last words" in (folder.path / "project.pre-v1.json").read_bytes()
+    assert b"last words" in (folder.path / f"project.pre-v{SCHEMA_VERSION}.json").read_bytes()
 
 
 def test_no_copy_no_upgrade(folder, next_version, monkeypatch):
@@ -548,10 +550,29 @@ def test_no_copy_no_upgrade(folder, next_version, monkeypatch):
 
 
 def test_another_old_copy_is_not_overwritten(folder, next_version):
-    first = folder.path / "project.pre-v1.json"
+    first = folder.path / f"project.pre-v{SCHEMA_VERSION}.json"
     first.write_bytes(b"something else")
     old = folder.file.read_bytes()
     next_version()
     again(folder)._open()
     assert first.read_bytes() == b"something else"
-    assert (folder.path / "project.pre-v1-2.json").read_bytes() == old
+    assert (folder.path / f"project.pre-v{SCHEMA_VERSION}-2.json").read_bytes() == old
+
+
+def test_a_project_of_version_1_becomes_version_2(tmp_path):
+    """The real step, on the frozen file and with an edit on top."""
+    folder = ProjectFolder(tmp_path / "project")
+    folder.path.mkdir()
+    old = (Path(__file__).parent / "data" / "project_v1.json").read_bytes()
+    folder.file.write_bytes(old)
+    assert folder.load().masks == {}
+    assert folder.file.read_bytes() == old, "reading writes nothing"
+    folder.commit(rename("new"), Call("test"))
+    raw = json.loads(folder.file.read_bytes())
+    assert (raw["schema_version"], raw["masks"], raw["scenes"]) == (2, {}, {})
+    assert (folder.path / "project.pre-v1.json").read_bytes() == old
+    folder.undo(Call("test"))
+    before = json.loads(old)
+    after = json.loads(folder.file.read_bytes())
+    for name in before.keys() - {"schema_version", "revision"}:
+        assert after[name] == before[name], name

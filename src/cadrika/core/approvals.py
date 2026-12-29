@@ -15,7 +15,8 @@ SHORT = 12
 
 
 def digest(project: Project, sheet: Sheet) -> str:
-    """The method `v1` of `Approval`: another way to count gets another name."""
+    """The method `v2` of `Approval`: another way to count gets another name. What was said by
+    `v1`, before there were masks and scenes, is about another film."""
     shown = []
     for clip in (project.clips[name] for name in sheet.main):
         if clip.enabled:
@@ -24,8 +25,15 @@ def digest(project: Project, sheet: Sheet) -> str:
                 for member in project.recordings[clip.recording_id].members
             ]
             shown.append([files, clip.src_in, clip.out_frames, clip.src_audio_shift])
+    used = {project.clips[name].recording_id for name in sheet.main if project.clips[name].enabled}
+    layers = [
+        item.model_dump(mode="json", exclude={"id", "reason", "sheet_id"})
+        for item in (*project.masks.values(), *project.scenes.values())
+        if item.recording_id in used and getattr(item, "sheet_id", sheet.id) == sheet.id
+    ]
+    layers.sort(key=lambda item: json.dumps(item, sort_keys=True))
     canvas = [sheet.canvas.width, sheet.canvas.height] if sheet.canvas else None
-    text = json.dumps([sheet.rate, canvas, shown], separators=(",", ":"))
+    text = json.dumps([sheet.rate, canvas, shown, layers], sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -33,9 +41,9 @@ def holds(project: Project, sheet: Sheet) -> Approval | None:
     """The last word about this sheet, when it was a yes to what the sheet is now."""
     said = [item for item in project.approvals.values() if item.subject_id == sheet.id]
     last = max(said, key=lambda item: (item.at, item.revision), default=None)
-    if last and last.decision == "approved" and last.sha256 == digest(project, sheet):
-        return last
-    return None
+    if last is None or (last.decision, last.method) != ("approved", "v2"):
+        return None
+    return last if last.sha256 == digest(project, sheet) else None
 
 
 def require(project: Project, sheet: Sheet) -> str:

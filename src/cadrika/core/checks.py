@@ -4,12 +4,13 @@ The same function runs before a write, in a dry run and before a render, so noth
 accepted by one and refused by another.
 """
 
+import itertools
 from collections import Counter
 from dataclasses import dataclass, field
 
 from cadrika.core import time
 from cadrika.core.errors import CadrikaError
-from cadrika.core.model import SECTIONS, Clip, Project, Sheet, recording_length
+from cadrika.core.model import SECTIONS, Box, Clip, Project, Sheet, recording_length
 
 
 @dataclass
@@ -88,9 +89,15 @@ def _references(project: Project):
             yield cut.id, "media", cut.media_id
         if cut.words:
             yield cut.id, "transcripts", cut.words.transcript_id
-    for section in ("protected", "comments"):
+    for section in ("protected", "comments", "masks", "scenes"):
         for entity in getattr(project, section).values():
             yield entity.id, "recordings", entity.recording_id
+    for mask in project.masks.values():
+        yield mask.id, "media", mask.media_id
+    for scene in project.scenes.values():
+        yield scene.id, "sheets", scene.sheet_id
+        for window in scene.windows:
+            yield scene.id, "media", window.media_id
     for transcript in project.transcripts.values():
         yield transcript.id, "media", transcript.media_id
 
@@ -135,7 +142,8 @@ def _check_ranges(project: Project, report: Report) -> None:
                 note("past_end", clip.id, "the clip ends after its recording")
             if (clip.anchor is None) != (clip_id in sheet.main):
                 note("wrong_anchor", clip.id, "clips off the main track have an anchor, only they")
-    for section in ("cuts", "protected"):
+    _check_layers(project, note)
+    for section in ("cuts", "protected", "masks", "scenes"):
         for entity in getattr(project, section).values():
             if not entity.src_in < entity.src_out <= lengths[entity.recording_id]:
                 note("wrong_range", entity.id, "the range is empty or leaves its recording")
@@ -148,6 +156,37 @@ def _check_ranges(project: Project, report: Report) -> None:
             note("wrong_cut", cut.id, "a mute names one file of its recording, a cut names none")
         if cut.words and cut.words.last < cut.words.first:
             note("wrong_range", cut.id, "the words are in the wrong order")
+
+
+def _check_layers(project: Project, note) -> None:
+    def fits(box: Box, width: int, height: int) -> bool:
+        return box.x + box.width <= width and box.y + box.height <= height
+
+    def in_picture(where: str, recording_id: str, media_id: str, box: Box) -> None:
+        if media_id not in {item.media_id for item in project.recordings[recording_id].members}:
+            note("wrong_media", where, "the file is not in the recording")
+            return
+        video = project.media[media_id].video
+        if not fits(box, video.width, video.height):
+            note("wrong_box", where, f"it leaves the picture of {video.width}x{video.height}")
+
+    for mask in project.masks.values():
+        in_picture(mask.id, mask.recording_id, mask.media_id, mask.box)
+    for scene in project.scenes.values():
+        for window in scene.windows:
+            in_picture(scene.id, scene.recording_id, window.media_id, window.source)
+            canvas = project.sheets[scene.sheet_id].canvas
+            if canvas is None or not fits(window.place, canvas.width, canvas.height):
+                note("wrong_box", scene.id, "a window leaves the canvas")
+        if scene.behind:
+            in_picture(scene.id, scene.recording_id, scene.windows[0].media_id, scene.behind)
+    order = sorted(
+        project.scenes.values(), key=lambda item: (item.sheet_id, item.recording_id, item.src_in)
+    )
+    for left, right in itertools.pairwise(order):
+        same = (left.sheet_id, left.recording_id) == (right.sheet_id, right.recording_id)
+        if same and right.src_in < left.src_out:
+            note("two_scenes", right.id, f"it begins before {left.id} ends")
 
 
 def _check_people(project: Project, report: Report) -> None:

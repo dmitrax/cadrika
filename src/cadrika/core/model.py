@@ -1,4 +1,4 @@
-"""The project: one file every render is derived from. This is schema version 1.
+"""The project: one file every render is derived from. This is schema version 2.
 
 Names say whose time a number is: `src_*` are ticks of a recording, `out_*` are frames of a
 sheet. Ranges are half-open. A field that is not described here is an error, not a surprise
@@ -15,7 +15,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from cadrika.core import time
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def new_id(kind: str) -> str:
@@ -37,6 +37,7 @@ Whole = Annotated[int, Field(ge=0)]
 Positive = Annotated[int, Field(ge=1)]
 Text = Annotated[str, Field(min_length=1)]
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+Color = Annotated[str, Field(pattern=r"^#[0-9a-f]{6}$")]
 # JSON has no tuples, so only the pair itself is read leniently, never the numbers in it.
 Pair = Annotated[
     tuple[Annotated[int, Field(strict=True, ge=1)], Annotated[int, Field(strict=True, ge=1)]],
@@ -211,6 +212,67 @@ class Protected(Entity):
     reason: Text
 
 
+class Box(Entity):
+    """A rectangle in pixels: of the picture as a player shows it, or of the canvas."""
+
+    x: Whole
+    y: Whole
+    width: Positive
+    height: Positive
+
+
+class Mask(Entity):
+    """A part of a picture nobody may see, on the time of its recording: it is on every sheet,
+    and no cut moves it or drops it."""
+
+    id: Text
+    recording_id: Text
+    media_id: Text
+    src_in: Whole
+    src_out: Positive
+    box: Box
+    kind: Literal["cover", "blur"] = "cover"
+    color: Color = "#1a1a1a"
+    reason: Text
+
+
+class Window(Entity):
+    """A piece of a picture and where on the canvas it stands."""
+
+    media_id: Text
+    source: Box
+    place: Box
+    radius: Whole = 0
+
+
+class Art(Entity):
+    """A ready picture of the shape of the canvas, clear where the film shows through."""
+
+    path: Text
+    sha256: Sha256
+
+
+class Scene(Entity):
+    """Another layout for a range of a recording: up to two windows over a background.
+
+    `dim` is how much of `color` lies over the background, in percent; `behind` is the part of
+    the picture the background is made of, when it is not all of it.
+    """
+
+    id: Text
+    sheet_id: Text
+    recording_id: Text
+    src_in: Whole
+    src_out: Positive
+    windows: Annotated[list[Window], Field(min_length=1, max_length=2)]
+    background: Literal["picture", "blurred", "color"] = "picture"
+    behind: Box | None = None
+    color: Color = "#1a1a1a"
+    dim: Annotated[int, Field(ge=0, le=100)] = 60
+    fade_frames: Whole = 0
+    art: Art | None = None
+
+
 class Transcript(Entity):
     """The words are in a file of their own, which never changes."""
 
@@ -261,7 +323,7 @@ class Approval(Entity):
     id: Text
     subject_id: Text
     decision: Literal["approved", "rejected"]
-    method: Literal["v1"] = "v1"
+    method: Literal["v1", "v2"] = "v2"
     sha256: Sha256
     by: Author
     channel: Text
@@ -273,7 +335,7 @@ class Approval(Entity):
 
 
 class Project(Entity):
-    schema_version: Literal[1] = SCHEMA_VERSION
+    schema_version: Literal[2] = SCHEMA_VERSION
     id: Text
     name: Text
     revision: Whole = 0
@@ -283,6 +345,8 @@ class Project(Entity):
     clips: dict[str, Clip] = Field(default_factory=dict)
     cuts: dict[str, Cut] = Field(default_factory=dict)
     protected: dict[str, Protected] = Field(default_factory=dict)
+    masks: dict[str, Mask] = Field(default_factory=dict)
+    scenes: dict[str, Scene] = Field(default_factory=dict)
     transcripts: dict[str, Transcript] = Field(default_factory=dict)
     participants: dict[str, Participant] = Field(default_factory=dict)
     comments: dict[str, Comment] = Field(default_factory=dict)
@@ -292,7 +356,7 @@ class Project(Entity):
 # What an undo brings back, and what it leaves alone.
 EDITED = (
     *("media", "recordings", "sheets", "clips", "cuts", "protected", "transcripts"),
-    "participants",
+    *("masks", "scenes", "participants"),
 )
 SAID = ("comments", "approvals")
 SECTIONS = EDITED + SAID

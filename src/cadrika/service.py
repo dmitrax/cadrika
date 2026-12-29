@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from cadrika.core import approvals, checks, time
 from cadrika.core.errors import CadrikaError
-from cadrika.core.model import Author, Project, Sheet, new_id
+from cadrika.core.model import Author, Mask, Project, Scene, Sheet, new_id
 from cadrika.core.sheets import only
 from cadrika.core.tools import Arguments, Module, Tool
 from cadrika.jobs import queue
@@ -117,12 +117,25 @@ def _show(project: Project, asked: Show) -> dict:
             }
             for sheet in project.sheets.values()
         ],
+        "masks": [
+            {**_when(item), "box": item.box.model_dump(), "kind": item.kind, "reason": item.reason}
+            for item in project.masks.values()
+        ],
+        "scenes": [
+            {**_when(item), "windows": len(item.windows), "background": item.background}
+            for item in project.scenes.values()
+        ],
         "warnings": report.warnings,
     }
     if asked.sheet is None and len(project.sheets) != 1:
         return answer
     sheet = only(project.sheets, asked.sheet, "sheet")
     return answer | _page(project, sheet, asked.cursor, asked.limit)
+
+
+def _when(item: Mask | Scene) -> dict:
+    src = f"{time.format_clock(item.src_in)} - {time.format_clock(item.src_out)}"
+    return {"id": item.id, "src": src}
 
 
 def _enabled(project: Project, sheet: Sheet):

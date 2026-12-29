@@ -14,7 +14,8 @@ from cadrika.core.tools import Source
 from cadrika.ffmpeg.run import SILENT, Monitor, ffmpeg, seconds
 from cadrika.ffmpeg.streams import Contents, verify
 from cadrika.platform.tools import Tools, checked_tools
-from cadrika.render import cache
+from cadrika.render import cache, layers
+from cadrika.render.layers import Layers
 
 # Raised when the same arguments begin to mean another picture or sound.
 VERSION = 2
@@ -43,6 +44,8 @@ class Segment:
     rate: Rate
     canvas: Canvas
     look: Look = DRAFT
+    layers: Layers | None = None
+    size: tuple[int, int] = (0, 0)
 
     @property
     def samples(self) -> int:
@@ -56,23 +59,30 @@ def graph(segment: Segment) -> str:
     scale = time.timescale(segment.rate)
     step = scale * segment.rate[1] // segment.rate[0]
     width, height = segment.canvas.width, segment.canvas.height
-    picture = (
-        f"[0:V:0]trim=end_frame={segment.clip.out_frames},"
-        f"settb=1/{scale},setpts=N*{step},"
-        # Square pixels first, or a stretched picture stays stretched.
-        f"scale=iw*sar:ih,"
+    start = f"trim=end_frame={segment.clip.out_frames},settb=1/{scale},setpts=N*{step}"
+    fit = (
         f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags={segment.look.scaler},"
-        f"pad={width}:{height}:-1:-1,setsar=1,format=yuv420p[v]"
+        f"pad={width}:{height}:-1:-1,setsar=1"
     )
-    return f"{picture}\n"
+    if segment.layers is None:
+        # Square pixels first, or a stretched picture stays stretched.
+        return f"[0:V:0]{start},scale=iw*sar:ih,{fit},format=yuv420p[v]\n"
+    # The layers count time in their own way: the frames are numbered again.
+    end = (
+        f"format=yuv420p,trim=end_frame={segment.clip.out_frames},settb=1/{scale},"
+        f"setpts=N*{step},{layers.colours(segment.source.video)}"
+    )
+    made = layers.lines(segment.layers, start, fit, end, segment.size, segment.canvas, segment.rate)
+    return ";\n".join(made) + "\n"
 
 
-def inputs(segment: Segment, video: str | Path) -> list[str | Path]:
+def inputs(segment: Segment, video: str | Path, art: str | Path | None) -> list[str | Path]:
     # Half a frame early: the wanted frame is the first one after the point, whatever the
     # rounding of its stamp in the file.
     half = Fraction(time.frame_ticks(segment.rate), 2)
     start = (segment.clip.src_in - half) / time.TICKS
-    return [*(["-ss", seconds(start)] if start > 0 else []), "-i", video]
+    over = ["-i", art] if art else []
+    return [*(["-ss", seconds(start)] if start > 0 else []), "-i", video, *over]
 
 
 def encoding(rate: Rate, look: Look) -> list[str]:
@@ -106,11 +116,13 @@ def fingerprint(_tools: Tools, rate: Rate, look: Look) -> str:
 
 def key(segment: Segment) -> str:
     tools = checked_tools()
+    scene = segment.layers.scene if segment.layers else None
+    art = f"ART {scene.art.sha256}" if scene and scene.art else None
     return cache.key_of(
         {
             "version": VERSION,
             "source": segment.source.identity,
-            "inputs": inputs(segment, "VIDEO"),
+            "inputs": inputs(segment, "VIDEO", art),
             "graph": graph(segment),
             "encoding": encoding(segment.rate, segment.look),
             "frames": segment.clip.out_frames,
@@ -129,7 +141,7 @@ def render(segment: Segment, target: Path, monitor: Monitor = SILENT) -> Content
             [
                 # Not in the key: they change the load of the machine and not one byte.
                 *("-filter_complex_threads", "2", "-threads", "2"),
-                *inputs(segment, segment.source.video),
+                *inputs(segment, segment.source.video, segment.layers and segment.layers.art),
                 *("-/filter_complex", text, "-map", "[v]"),
                 *encoding(segment.rate, segment.look),
                 target,

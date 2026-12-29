@@ -63,6 +63,8 @@ LISTED_FILES: frozenset[str] = frozenset(
     [
         # A project of schema version 1 as it was written then: synthetic, never regenerated.
         "tests/data/project_v1.json",
+        # The same for version 2.
+        "tests/data/project_v2.json",
         # Words a speaker fills a pause with, one on a line.
         "src/cadrika/montage/fillers_ru.txt",
     ]

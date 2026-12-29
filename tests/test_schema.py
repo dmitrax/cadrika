@@ -49,7 +49,7 @@ def test_the_file_of_the_current_version_shows_the_whole_schema():
 @pytest.mark.parametrize(
     ("change", "code"),
     [
-        ({"schema_version": 2}, "newer_project"),
+        ({"schema_version": model.SCHEMA_VERSION + 1}, "newer_project"),
         ({"schema_version": 0}, "not_a_project"),
         ({"schema_version": "1"}, "not_a_project"),
         ({"schema_version": True}, "not_a_project"),
@@ -163,6 +163,18 @@ HUGE = 10**12
         (change("comments.comment_2.accepted_by", None), "not_a_person"),
         (change("comments.comment_2.accepted_by", model.Author(**AGENT)), "not_a_person"),
         (change("comments.comment_1.handed_until", None), "no_term"),
+        (change("masks.mask_link.media_id", "media_guest"), "wrong_media"),
+        (change("masks.mask_link.media_id", "nowhere"), "no_entity"),
+        (change("masks.mask_link.box.x", 1621), "wrong_box"),
+        (change("masks.mask_link.src_out", 80080), "wrong_range"),
+        (change("scenes.scene_1.windows.0.source.height", 901), "wrong_box"),
+        (change("scenes.scene_1.windows.0.place.y", 721), "wrong_box"),
+        (change("scenes.scene_1.behind.y", 541), "wrong_box"),
+        (change("scenes.scene_1.sheet_id", "nowhere"), "no_entity"),
+        (
+            change("scenes.x", lambda all_: all_["scene_1"].model_copy(update={"id": "x"})),
+            "two_scenes",
+        ),
         (change("approvals.approval_1.by", model.Author(**AGENT)), "not_a_person"),
     ],
 )
