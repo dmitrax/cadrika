@@ -3,6 +3,7 @@ it hears in real speech is measured on real calls, outside the repository."""
 
 import hashlib
 import io
+import json
 import random
 
 import numpy as np
@@ -13,7 +14,7 @@ from cadrika.adapters import cli
 from cadrika.core import time, words
 from cadrika.core.errors import CadrikaError
 from cadrika.core.words import Word, Words
-from cadrika.montage import fillers, pauses, reading
+from cadrika.montage import fillers, pauses, phrases, reading
 from cadrika.platform import models
 from cadrika.speech import edges, gigaam, transcribe
 from cadrika.store.folder import ProjectFolder
@@ -271,6 +272,71 @@ def test_words_are_printed_as_they_are_where_they_can_be(monkeypatch):
         monkeypatch.setattr("sys.stdout", out)
         cli._print({"text": "\u00e9"}, None)
         assert shown in out.buffer.getvalue().decode(encoding)
+
+
+@pytest.fixture
+def quote(talk, hear, tmp_path):
+    one = talk(*CALL)
+    hear(*HEARD)
+    transcript = one("speech.transcribe")["transcript"]
+
+    def call(*asked, transcript=transcript, **options):
+        file = tmp_path / "words.json"
+        names = ("first", "last", "text")
+        file.write_text(
+            json.dumps([dict(zip(names, item, strict=True), reason="said twice") for item in asked])
+        )
+        return one("cuts.propose_words", transcript=transcript, words=file, **options)
+
+    return one, call
+
+
+def test_words_are_cut_by_the_silence_around_them(quote, tmp_path):
+    one, call = quote
+    assert call((0, 10, "five six"), (3, 5, "MM"))["doubtful"] == 1
+    clean, inside = sorted(one("cuts.list")["cuts"], key=lambda cut: "doubt" in cut)
+    # Silence from 6.0 to 6.8 and from 9.8 to 10.3: a short pause is left of them.
+    # The voice under the threshold counts as silence, so it begins at 5.6.
+    begin, end = (time.parse_clock(edge) / time.TICKS for edge in clean["src"].split(" - "))
+    assert abs(begin - 5.78) < 0.05 and abs(end - 10.08) < 0.05
+    assert inside["doubt"] == "no silence before 'mm'; no silence after 'mm'"
+    cut = ProjectFolder(tmp_path / "project").load().cuts[clean["id"]]
+    assert (cut.edge, cut.words.first, cut.words.last) == ("manual", 6, 7)
+    # Another search takes back only what it had found itself.
+    one("cuts.find_fillers")
+    one("cuts.find_fillers")
+    assert {clean["id"], inside["id"]} <= {cut["id"] for cut in one("cuts.list")["cuts"]}
+
+
+def test_a_wrong_quotation_is_refused(quote):
+    one, call = quote
+    error = call((0, 1, "one three"), (0, 40, "one"), (0, 5, "?"), (2, 4, "Mm-hmm"))["error"]
+    assert error["code"] == "not_the_words"
+    assert [item["argument"] for item in error["details"]] == ["words.0", "words.1", "words.2"]
+    assert "One, two." in error["details"][0]["problem"]
+    assert call((0, 1, "one"), transcript="text_other")["error"]["code"] == "other_words"
+    assert one("cuts.list")["total"] == 0
+
+
+def test_a_quotation_must_be_there_once():
+    spoken = [
+        Word(text=text, src_in=n, src_out=n + 1, raw_in=n, raw_out=n + 1)
+        for n, text in enumerate(("Yes,", "-", "yes", "no.", "Yes"))
+    ]
+
+    def find(first, last, text):
+        return phrases.find(spoken, phrases.Said(first=first, last=last, text=text, reason="x"))
+
+    assert "2 times" in find(0, 2, "yes")
+    assert find(1, 4, "yes no") == (2, 3)
+    assert find(0, 2, "yes - yes") == (0, 2)
+
+
+def test_the_first_and_the_last_words_take_the_ends(quote):
+    one, call = quote
+    call((0, 1, "one two"), (10, 10, "seven"))
+    first, last = [cut["src"] for cut in one("cuts.list")["cuts"]]
+    assert first.startswith("0:00:00.000") and " - 0:00:15.1" in last
 
 
 def test_times_of_the_film(cadrika, films):

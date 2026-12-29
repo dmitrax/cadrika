@@ -1,6 +1,7 @@
 """Edits of a sheet: pure functions over a project."""
 
 import bisect
+import itertools
 from fractions import Fraction
 
 from pydantic import Field
@@ -133,6 +134,109 @@ def take_out(
             main.append(clip.id)
     sheet.main = main
     return removed, touched
+
+
+def without(ranges: list[tuple[int, int]], taken: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """What is left of the ranges when the others are taken from them."""
+    found, taken = [], merged(taken)
+    for start, end in merged(ranges):
+        for first, last in taken:
+            if last <= start or end <= first:
+                continue
+            if start < first:
+                found.append((start, first))
+            start = max(start, last)
+        if start < end:
+            found.append((start, end))
+    return found
+
+
+def put_back(
+    project: Project,
+    sheet: Sheet,
+    recording_id: str,
+    ranges: list[tuple[int, int]],
+    cut: list[tuple[int, int]],
+) -> int:
+    """Put ranges of a recording between what is left of it on the main track, but for what is
+    `cut`. Answers with the number of frames that came back.
+
+    Only for a recording that is on the track once and in order: otherwise nobody knows where
+    the range belongs.
+    """
+    frame = time.frame_ticks(sheet.rate)
+    whole = recording_length(project, project.recordings[recording_id]) // frame
+
+    def frames(pairs: list[tuple[int, int]]) -> list[tuple[int, int]]:
+        counted = [[time.half_up(Fraction(edge, frame)) for edge in pair] for pair in pairs]
+        return [(first, min(last, whole)) for first, last in counted]
+
+    here = [
+        clip for name in sheet.main if (clip := project.clips[name]).recording_id == recording_id
+    ]
+    kept = [(clip.src_in // frame, clip.src_in // frame + clip.out_frames) for clip in here]
+    ordered = all(left[1] <= right[0] for left, right in itertools.pairwise(kept))
+    if not ordered or any(clip.src_in % frame for clip in here):
+        raise CadrikaError(
+            "not_in_order",
+            "the recording is on the sheet more than once or out of order",
+            hint="sheet.append with the range, or sheet.undo",
+        )
+    back = without(frames(ranges), frames(cut) + kept)
+    for first, last in back:
+        _put(project, sheet, recording_id, first, last, frame)
+    return sum(last - first for first, last in back)
+
+
+def _put(
+    project: Project, sheet: Sheet, recording_id: str, first: int, last: int, frame: int
+) -> None:
+    before = after = None
+    for place, name in enumerate(sheet.main):
+        clip = project.clips[name]
+        if clip.recording_id == recording_id:
+            if clip.src_in < first * frame:
+                before = place
+            elif after is None:
+                after = place
+    # A clip beside it lends everything but its place, and grows when nothing is between them.
+    beside = [project.clips[sheet.main[place]] for place in (before, after) if place is not None]
+    piece = Clip(
+        id=new_id("clip"),
+        recording_id=recording_id,
+        src_in=first * frame,
+        out_frames=last - first,
+    )
+    if beside:
+        lent = beside[0].model_copy(deep=True)
+        piece = piece.model_copy(
+            update={
+                **{"enabled": lent.enabled, "src_audio_shift": lent.src_audio_shift},
+                **{"link_id": lent.link_id, "meta": lent.meta},
+                "origin_id": lent.origin_id or lent.id,
+            }
+        )
+    project.clips[piece.id] = piece
+    at = before + 1 if before is not None else after if after is not None else len(sheet.main)
+    main = list(sheet.main)
+    main.insert(at, piece.id)
+    for left, right in ((at - 1, at), (at, at + 1)):
+        if left < 0 or right >= len(main):
+            continue
+        one, other = project.clips[main[left]], project.clips[main[right]]
+        if _go_on(one, other, frame):
+            one.out_frames += other.out_frames
+            del project.clips[other.id]
+            main[right] = one.id
+    sheet.main = list(dict.fromkeys(main))
+
+
+def _go_on(one: Clip, other: Clip, frame: int) -> bool:
+    """Whether the other begins where this one ends and differs in nothing else."""
+    return one.src_in + one.out_frames * frame == other.src_in and all(
+        getattr(one, name) == getattr(other, name)
+        for name in ("recording_id", "enabled", "link_id", "src_audio_shift", "meta")
+    )
 
 
 class CutOut(Arguments):

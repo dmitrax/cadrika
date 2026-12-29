@@ -26,7 +26,7 @@ from cadrika.core.model import (
     new_id,
     recording_length,
 )
-from cadrika.core.sheets import merged, on_frames, only, take_out
+from cadrika.core.sheets import merged, on_frames, only, put_back, take_out
 from cadrika.core.tools import Arguments, Clock, Module, Tool
 
 SHOWN = 10
@@ -59,6 +59,7 @@ class Found:
     reason: str
     edge: Literal["manual", "pause", "word"] = "manual"
     words: WordRange | None = None
+    doubt: str = ""
 
 
 def propose(project: Project, arguments: Propose) -> dict:
@@ -102,6 +103,7 @@ def put_forward(project: Project, sheet: Sheet, recording: Recording, found: lis
                 edge=asked.edge,
                 words=asked.words,
                 reason=asked.reason,
+                doubt=asked.doubt,
                 state="proposed",
             )
             project.cuts[cut.id] = cut
@@ -129,6 +131,7 @@ def _show(cut: Cut) -> dict:
         "src": f"{time.format_clock(cut.src_in)} - {time.format_clock(cut.src_out)}",
         "seconds": _seconds(cut.src_out - cut.src_in),
         "reason": cut.reason,
+        **({"doubt": cut.doubt} if cut.doubt else {}),
     }
 
 
@@ -177,12 +180,48 @@ def reject(project: Project, arguments: Reject) -> dict:
         raise CadrikaError(
             "not_proposed",
             "only a proposed cut can be rejected",
-            hint="an applied one comes back with sheet.undo",
+            hint="an applied one comes back with cuts.restore",
             details=wrong,
         )
     for name in arguments.cuts:
         project.cuts[name].state = "rejected"
     return {"rejected": len(set(arguments.cuts))}
+
+
+class Restore(Arguments):
+    cuts: list[str] = Field(min_length=1)
+    """the ids of applied cuts, from cuts.list"""
+
+
+def restore(project: Project, arguments: Restore) -> dict:
+    """Give the time of single cuts back, whatever was edited since. What another applied cut
+    also covers stays out."""
+    names = list(dict.fromkeys(arguments.cuts))
+    wrong = [
+        {"cut": name, "state": cut.state if cut else None}
+        for name in names
+        if (cut := project.cuts.get(name)) is None
+        or (cut.state, cut.kind) != ("applied", "cut_all")
+    ]
+    if wrong:
+        raise CadrikaError(
+            "not_applied", "only an applied cut can be restored", hint="cuts.list", details=wrong
+        )
+    places: dict[tuple[str, str], list[tuple[int, int]]] = {}
+    for name in names:
+        cut = project.cuts[name]
+        cut.state = "restored"
+        places.setdefault((cut.sheet_id, cut.recording_id), []).append((cut.src_in, cut.src_out))
+    returned = 0
+    for (sheet_id, recording_id), ranges in places.items():
+        out = [
+            (cut.src_in, cut.src_out)
+            for cut in project.cuts.values()
+            if (cut.sheet_id, cut.recording_id, cut.kind, cut.state)
+            == (sheet_id, recording_id, "cut_all", "applied")
+        ]
+        returned += put_back(project, project.sheets[sheet_id], recording_id, ranges, out)
+    return {"restored": len(names), "returned_frames": returned}
 
 
 def _conflicts(project: Project, cuts: list[Cut]) -> list[dict]:
@@ -370,6 +409,10 @@ MODULE = Module(
         Tool("cuts.list", "Cuts of a sheet by their state", "read", List, show),
         Tool(
             *("cuts.reject", "Turn proposed cuts down", "write", Reject, reject),
+            changes=True,
+        ),
+        Tool(
+            *("cuts.restore", "Give single applied cuts back", "write", Restore, restore),
             changes=True,
         ),
         Tool("cuts.preview", "What the proposed cuts would do", "read", Preview, preview),

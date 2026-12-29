@@ -31,11 +31,13 @@ MENU = {
     "cuts.propose": ("cuts! recording sheet", True),
     "cuts.list": ("state sheet cursor limit", False),
     "cuts.reject": ("cuts!", True),
+    "cuts.restore": ("cuts!", True),
     "cuts.preview": ("sheet", False),
     "cuts.apply": ("seen! sheet", True),
     "cuts.find_pauses": (
         *("quieter_than longer_than keep_after keep_before recording sheet", True),
     ),
+    "cuts.propose_words": ("transcript! words! quieter_than recording sheet", True),
     "cuts.find_fillers": ("quieter_than recording sheet", True),
     "protect.add": ("src_in! src_out! reason! recording", True),
     "sheet.times": ("at! recording sheet", False),

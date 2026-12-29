@@ -25,7 +25,9 @@ def place(
     rest = [cut for cut in here if cut.id in project.cuts]
     # What was turned down stays so when another search puts its edges elsewhere.
     turned_down = [
-        (cut.src_in, cut.src_out) for cut in rest if (cut.edge, cut.state) == (edge, "rejected")
+        (cut.src_in, cut.src_out)
+        for cut in rest
+        if cut.edge == edge and cut.state in ("rejected", "restored")
     ]
     kept_safe = [
         (keep.src_in, keep.src_out)

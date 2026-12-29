@@ -7,8 +7,9 @@ import pytest
 import video_lab
 from sample_project import sample
 
-from cadrika.core import changes, cuts, sheets
+from cadrika.core import changes, checks, cuts, sheets
 from cadrika.core.errors import CadrikaError
+from cadrika.core.model import Member, Project, Recording, Sheet
 from cadrika.store.folder import Call, ProjectFolder
 
 FRAME = 8000
@@ -188,6 +189,86 @@ def test_many_at_once_are_the_same_as_one_by_one(seed):
     made = cuts.apply(many, cuts.Apply(seen=seen["seen"], sheet="sheet_main"))
     assert track(many) == track(single)
     assert made["removed_frames"] == seen["removed_frames"] == taken
+
+
+def shown(project):
+    """Every frame of the main track, by the recording it is of."""
+    return [
+        (recording, src_in + number * FRAME)
+        for recording, src_in, length, _enabled in track(project)
+        for number in range(length)
+    ]
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_some_given_back_are_the_same_as_never_cut(seed):
+    order = random.Random(seed)
+    count = 1000
+    whole = Project(id="p", name="p")
+    whole.media["m"] = sample().media["media_screen"].model_copy(update={"id": "m"})
+    whole.media["m"].grid.rate = (30, 1)
+    whole.recordings["r"] = Recording(id="r", name="r", members=[Member(media_id="m")])
+    whole.sheets["sheet_main"] = Sheet(id="sheet_main", name="s")
+    sheets.append(whole, sheets.Append(src_out=f"{count * FRAME}t"))
+    ranges = []
+    for _ in range(order.randrange(2, 40)):
+        start = order.randrange(0, count - 1)
+        ranges.append((start, min(count, start + order.randrange(1, 80))))
+    ranges = list(dict.fromkeys(ranges))
+
+    def cut(project, chosen):
+        wanted = [
+            {"src_in": f"{a * FRAME}t", "src_out": f"{b * FRAME}t", "reason": "x"}
+            for a, b in chosen
+        ]
+        cuts.propose(project, cuts.Propose(cuts=wanted))
+        cuts.apply(project, cuts.Apply(seen=cuts.preview(project, cuts.Preview())["seen"]))
+        return {
+            (item.src_in // FRAME, item.src_out // FRAME): item.id for item in project.cuts.values()
+        }
+
+    back = set(order.sample(ranges, order.randrange(1, len(ranges))))
+    rest = [pair for pair in ranges if pair not in back]
+    many, few = whole.model_copy(deep=True), whole.model_copy(deep=True)
+    names = cut(many, ranges)
+    cut(few, rest)
+    before = len(shown(many))
+    if order.random() < 0.5:
+        answer = cuts.restore(many, cuts.Restore(cuts=[names[pair] for pair in back]))
+        assert answer["returned_frames"] == len(shown(few)) - before
+    else:
+        for pair in order.sample(sorted(back), len(back)):
+            cuts.restore(many, cuts.Restore(cuts=[names[pair]]))
+    # The same clips too: a join that is no longer a cut must not be left in the film.
+    assert track(many) == track(few)
+    assert checks.check(many).problems == [] and checks.check(many).warnings == []
+
+
+def test_a_cut_comes_back_from_under_later_edits(one, propose):
+    propose((1, 2), (3, 4))
+    one("cuts.apply", seen=one("cuts.preview")["seen"])
+    one("sheet.cut", src_in="1.5", src_out="2.5", reason="by hand")
+    first, second, by_hand = one("cuts.list", state="applied")["cuts"]
+    assert first["src"].startswith("0:00:01.000") and by_hand["src"].startswith("0:00:03")
+    # What another cut also takes stays out.
+    assert one("cuts.restore", cuts=first["id"])["returned_frames"] == 15
+    assert pieces(one) == [(0, 45), (75, 15), (120, 60)]
+    assert propose((1, 2))["known_before"] == {"restored": 1}
+    error = one("cuts.restore", cuts=f"{first['id']},cut_none")["error"]
+    assert (error["code"], [item["state"] for item in error["details"]]) == (
+        *("not_applied", ["restored", None]),
+    )
+    one("sheet.undo")
+    assert pieces(one) == [(0, 30), (75, 15), (120, 60)]
+    assert second
+
+
+def test_a_recording_out_of_order_has_no_place_to_give_back_to(one, propose):
+    propose((1, 2))
+    one("cuts.apply", seen=one("cuts.preview")["seen"])
+    one("sheet.append", src_in=0, src_out=3)
+    name = one("cuts.list", state="applied")["cuts"][0]["id"]
+    assert one("cuts.restore", cuts=name)["error"]["code"] == "not_in_order"
 
 
 def test_a_thousand_names_are_not_an_answer(tmp_path):
