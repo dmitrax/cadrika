@@ -4,25 +4,21 @@
 """
 
 import functools
-import hashlib
 import os
 import platform
 import shutil
 import tarfile
 import tempfile
-import urllib.error
-import urllib.request
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from cadrika.core.errors import CadrikaError
-from cadrika.platform import paths, process
+from cadrika.platform import download, paths, process
 from cadrika.platform.manifest import BUILDS, Archive, Build
 
-ATTEMPTS = 3
-# One of the vendors invites scripts but answers 403 to the name urllib gives itself.
-CLIENT = {"User-Agent": "ffmpeg-installer/1.0"}
+CLIENT = "ffmpeg-installer/1.0"
+FROM_FOLDER = "install from a folder with the archives: ffmpeg.install --source DIR"
 INSTALL = "run ffmpeg.install"
 
 
@@ -111,41 +107,6 @@ def checked_tools() -> Tools:
     return tools
 
 
-def _download(archive: Archive, target: Path) -> None:
-    request = urllib.request.Request(archive.url, headers=CLIENT)
-    for attempt in range(1, ATTEMPTS + 1):
-        try:
-            with (
-                urllib.request.urlopen(request, timeout=60) as data,
-                open(target, "wb") as file,
-            ):
-                shutil.copyfileobj(data, file, 1 << 20)
-            return
-        except (urllib.error.URLError, OSError) as error:
-            refused = isinstance(error, urllib.error.HTTPError) and error.code < 500
-            if refused or attempt == ATTEMPTS:
-                raise CadrikaError(
-                    "download_failed",
-                    f"{archive.url}: {error}",
-                    hint="install from a folder with the archives: ffmpeg.install --source DIR",
-                    retryable=not refused,
-                ) from error
-
-
-def _sha256(path: Path) -> str:
-    with open(path, "rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
-
-
-def _find_copy(archive: Archive, folder: Path) -> Path:
-    """A kept archive by its sum, whatever its name."""
-    for path in sorted(folder.iterdir()):
-        fits = path.is_file() and path.stat().st_size == archive.size
-        if fits and _sha256(path) == archive.sha256:
-            return path
-    raise CadrikaError("no_archive", f"no file in {folder} has the sum of {archive.url}")
-
-
 def _unpack(archive: Archive, packed: Path, folder: Path) -> None:
     """The named binaries and nothing else, so no path inside an archive is ever trusted."""
     wanted = set(archive.binaries)
@@ -183,16 +144,11 @@ def install(source: Path | None = None) -> Tools:
         ready.mkdir()
         for number, archive in enumerate(build.archives):
             if source is not None:
-                packed = _find_copy(archive, source)
+                packed = download.find_copy(source, archive.url, archive.size, archive.sha256)
             else:
                 packed = folder / f"archive-{number}"
-                _download(archive, packed)
-                actual = _sha256(packed)
-                if actual != archive.sha256:
-                    raise CadrikaError(
-                        "wrong_sum",
-                        f"{archive.url} has sha256 {actual}, expected {archive.sha256}",
-                    )
+                download.fetch(archive.url, packed, CLIENT, FROM_FOLDER)
+                download.require_sum(packed, archive.url, archive.sha256)
             _unpack(archive, packed, ready)
         suffix = ".exe" if platform.system() == "Windows" else ""
         tools = Tools(ready / f"ffmpeg{suffix}", ready / f"ffprobe{suffix}", build.name)

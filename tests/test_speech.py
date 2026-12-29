@@ -1,0 +1,272 @@
+"""Everything around the recogniser. The recogniser is made up: its model is 900 MB, and what
+it hears in real speech is measured on real calls, outside the repository."""
+
+import hashlib
+
+import numpy as np
+import pytest
+from conftest import sound, write
+
+from cadrika.core import time, words
+from cadrika.core.errors import CadrikaError
+from cadrika.core.words import Word, Words
+from cadrika.montage import fillers, pauses
+from cadrika.platform import models
+from cadrika.speech import edges, gigaam, transcribe
+from cadrika.store.folder import ProjectFolder
+
+
+def at(seconds):
+    return round(seconds * gigaam.RATE)
+
+
+def said(*tokens):
+    """One piece of speech: tokens with the second each is given out."""
+    return gigaam.Heard(
+        at(tokens[0][1]) - 1600,
+        at(tokens[-1][1]) + 3200,
+        [(text, at(second), at(second) + 640) for text, second in tokens],
+    )
+
+
+@pytest.fixture
+def hear(monkeypatch, tmp_path):
+    """What the recogniser will hear, and how many times it was asked."""
+    asked = []
+    monkeypatch.setattr(models, "find", lambda: tmp_path)
+
+    def hear(*pieces):
+        def recognise(_voice, _model):
+            asked.append(1)
+            yield from pieces
+
+        monkeypatch.setattr(gigaam, "recognise", recognise)
+        return asked
+
+    return hear
+
+
+# Speech, a pause, a lone filler, a pause, speech, a pause with a voice too quiet for the
+# threshold, speech, a pause, two fillers in a row, a pause, speech.
+CALL = (
+    *((2, -20), (0.5, -70), (0.4, -20), (0.7, -70), (2, -20)),
+    *((0.8, -70), (0.6, -50), (0.8, -70), (2, -20)),
+    *((0.5, -70), (0.4, -20), (0.5, -70), (0.4, -20), (0.5, -70), (3, -20)),
+)
+HEARD = (
+    said((" One", 0.3), (",", 0.5), (" t", 1.2), ("wo", 1.4), (".", 1.9)),
+    said((" Mm", 2.6), ("-hmm", 2.7), (".", 2.8)),
+    said((" Three", 3.9), (" mm", 4.5), (" four", 5.0)),
+    said((" five", 6.65)),
+    said((" Six", 8.0)),
+    said((" Uh", 10.4), (",", 10.5)),
+    said((" oh", 11.3)),
+    said((" Seven", 12.5)),
+)
+
+
+def test_words_are_made_of_tokens(tmp_path):
+    voice = write(tmp_path / "a.wav", sound(*CALL))
+    found = transcribe.assemble([*HEARD, said((".", 13.0))], voice)
+    assert [word.text for word in found.words][:4] == ["One,", "two.", "Mm-hmm.", "Three"]
+    assert [(phrase.first, phrase.last) for phrase in found.phrases][:3] == [(0, 2), (2, 3), (3, 6)]
+    # A mark has no sound: it does not make its word longer.
+    assert found.words[1].raw_out == round(1.44 * time.TICKS)
+    assert len(found.phrases) == len(HEARD)
+
+
+def test_the_edges_go_to_the_silence_around_a_word(tmp_path):
+    levels = edges.envelope(write(tmp_path / "a.wav", sound((1, -20), (0.3, -70), (1, -20))))
+    raw = [(0.5, 0.6), (1.6, 1.7)]
+    first, second = edges.heard([tuple(round(e * time.TICKS) for e in w) for w in raw], levels)
+    assert abs(first[1] / time.TICKS - 1.0) < 0.03
+    assert abs(second[0] / time.TICKS - 1.3) < 0.03
+    # With no silence between them, both meet at the quietest place.
+    flat = edges.envelope(
+        write(tmp_path / "b.wav", sound((1, -70), (1, -20), (0.05, -30), (1, -20)))
+    )
+    first, second = edges.heard([(360_000, 370_000), (620_000, 640_000)], flat)
+    assert first[1] == second[0]
+    assert abs(first[1] / time.TICKS - 2.025) < 0.03
+    assert edges.heard([], levels) == []
+    assert len(edges.envelope(write(tmp_path / "c.wav", sound((0.01, -20))))) == 0
+
+
+def test_a_transcript_is_a_file_with_a_sum(talk, hear, tmp_path):
+    one = talk(*CALL)
+    asked = hear(*HEARD)
+    answer = one("speech.transcribe")
+    assert (answer["words"], answer["phrases"]) == (11, 8)
+    folder = ProjectFolder(tmp_path / "project")
+    transcript = folder.load().transcripts[answer["transcript"]]
+    file = folder.path / transcript.path
+    assert hashlib.sha256(file.read_bytes()).hexdigest() == transcript.sha256
+    assert words.load(folder.path, transcript).engine == gigaam.ENGINE
+    # Asked again, nothing is recognised twice, unless the file is not what it was.
+    assert one("speech.transcribe")["changed"] is False
+    assert len(asked) == 1
+    file.write_bytes(file.read_bytes() + b" ")
+    assert one("cuts.find_fillers")["error"]["code"] == "words_missing"
+    again = one("speech.transcribe")
+    assert (again["changed"], len(asked)) == (True, 2)
+    assert words.of_media(folder.load(), transcript.media_id).id == again["transcript"]
+    assert one("cuts.find_fillers")["ok"]
+
+
+def test_a_dry_run_leaves_no_file(talk, hear, tmp_path):
+    one = talk(*CALL)
+    hear(*HEARD)
+    assert one("speech.transcribe", dry_run=True)["changed"] is False
+    assert list((tmp_path / "project" / "transcripts").iterdir()) == []
+
+
+def test_it_stops_between_two_pieces(talk, hear, monkeypatch):
+    from cadrika import service
+
+    one = talk(*CALL)
+    hear(*HEARD)
+    monkeypatch.setattr(service.Handle, "cancelled", lambda _handle: True)
+    assert one("speech.transcribe")["error"]["code"] == "cancelled"
+
+
+def test_without_the_model_it_says_what_to_do(talk):
+    error = talk(*CALL)("speech.transcribe")["error"]
+    assert (error["code"], error["hint"]) == ("model_missing", "speech.install")
+
+
+def test_a_pause_with_a_quiet_word_is_not_proposed(talk, hear):
+    one = talk(*CALL)
+    blind = one("cuts.find_pauses")
+    assert "no transcript" in blind["notice"]
+    hear(*HEARD)
+    one("speech.transcribe")
+    seeing = one("cuts.find_pauses")
+    assert blind["proposed"] - seeing["proposed"] == len(seeing["listen"]) == 1
+    assert seeing["listen"][0]["heard"] == "five"
+    assert seeing["heard_share"] > 0.3
+
+
+def test_little_understood_is_told(talk, hear):
+    one = talk(*CALL)
+    hear(HEARD[0])
+    one("speech.transcribe")
+    answer = one("cuts.find_pauses")
+    assert answer["heard_share"] < 0.4
+    assert "not understood" in answer["notice"]
+
+
+def test_only_a_filler_that_stands_alone_is_cut(talk, hear, tmp_path):
+    one = talk(*CALL)
+    assert one("cuts.find_fillers")["error"]["code"] == "no_words"
+    hear(*HEARD)
+    transcript = one("speech.transcribe")["transcript"]
+    answer = one("cuts.find_fillers")
+    # The one inside a phrase stays: there is no silence around it.
+    assert (answer["found"], answer["proposed"]) == (2, 2)
+    project = ProjectFolder(tmp_path / "project").load()
+    first, second = sorted(project.cuts.values(), key=lambda cut: cut.src_in)
+    assert (first.reason, first.edge) == ("filler: Mm-hmm.", "word")
+    assert (first.words.transcript_id, first.words.first, first.words.last) == (transcript, 2, 2)
+    # Silence, filler, silence: what is left of them is one short pause.
+    assert abs(first.src_in / time.TICKS - 2.18) < 0.05
+    assert abs(first.src_out / time.TICKS - 3.38) < 0.05
+    # Two in a row go together with the silence between them.
+    assert second.reason == "filler: Uh, oh"
+    assert abs(second.src_in / time.TICKS - 9.98) < 0.05
+    assert abs(second.src_out / time.TICKS - 11.88) < 0.05
+
+
+def test_a_sound_with_no_words_is_not_a_filler(tmp_path):
+    """A laugh, a bell, a word the recogniser missed: nobody knows what it is."""
+    levels = pauses.loudness(write(tmp_path / "a.wav", sound(*CALL)))
+    silent = pauses.silences(levels, -45)
+    heard = transcribe.assemble([HEARD[0], HEARD[2]], tmp_path / "a.wav")
+    assert fillers.islands(silent, heard, fillers.known_fillers()) == []
+
+
+def test_a_word_beside_a_filler_saves_both():
+    silent, at = [(0, 50), (90, 140)], 60 * pauses.WINDOW
+
+    def island(*texts):
+        spoken = [
+            Word(
+                text=text,
+                **dict.fromkeys(("src_in", "raw_in"), at + n),
+                src_out=at + n + 1,
+                raw_out=at + n + 1,
+            )
+            for n, text in enumerate(texts)
+        ]
+        return fillers.islands(silent, Words(engine="x", words=spoken), fillers.known_fillers())
+
+    assert len(island("Mm,", "UH")) == 1
+    assert island("mm", "yes") == []
+
+
+def test_the_same_filler_however_it_is_written():
+    assert fillers.plain("Mm-hmm.") == fillers.plain("mmm hm") == "mhm"
+    known = fillers.known_fillers()
+    assert {"uh", "oh", "mhm"} <= known
+    # Every line of the list is a word, and none of them is empty after the marks are gone.
+    assert all(known)
+    assert len(known) == 12
+
+
+def test_times_of_the_film(cadrika, films):
+    cadrika("project.create", name="demo")
+    cadrika("media.add", path=films())
+    cadrika("sheet.append")
+    cadrika("sheet.cut", src_in=1, src_out=3, reason="x")
+    cadrika("sheet.cut", src_in=5, src_out=6, reason="x")
+    answer = cadrika("sheet.times", at="0:00.5,2,3,4.25,5.5")["times"]
+    assert [(item["film"], item["cut"]) for item in answer] == [
+        ("0:00:00.500", False),
+        ("0:00:01.000", True),
+        ("0:00:01.000", False),
+        ("0:00:02.250", False),
+        (None, True),
+    ]
+
+
+@pytest.fixture
+def pinned(tmp_path, monkeypatch):
+    kept = tmp_path / "kept" / "deeper"
+    kept.mkdir(parents=True)
+    rows = []
+    for number, folder in enumerate(("asr", "vad")):
+        data = f"weights {number}".encode()
+        (kept / f"any-{number}").write_bytes(data)
+        url = (kept / f"any-{number}").as_uri()
+        rows.append(models.File(folder, url, len(data), hashlib.sha256(data).hexdigest()))
+    monkeypatch.setattr(models, "FILES", tuple(rows))
+    return tmp_path
+
+
+@pytest.mark.parametrize("source", [True, False])
+def test_the_model_is_installed_whole(pinned, source):
+    for _twice in range(2):
+        target = models.install(pinned / "kept" if source else None)
+        assert models.find() == target
+        found = sorted(path.relative_to(target).as_posix() for path in target.rglob("*.*"))
+        assert found == [] and (target / "asr" / "any-0").read_bytes() == b"weights 0"
+    assert [path.name for path in target.parent.iterdir()] == [models.NAME]
+
+
+def test_a_model_with_a_wrong_sum_is_not_installed(pinned, monkeypatch):
+    bad = models.File("asr", models.FILES[0].url, models.FILES[0].size, "0" * 64)
+    monkeypatch.setattr(models, "FILES", (models.FILES[1], bad))
+    with pytest.raises(CadrikaError) as caught:
+        models.install()
+    assert caught.value.code == "wrong_sum"
+    with pytest.raises(CadrikaError) as caught:
+        models.find()
+    assert caught.value.code == "model_missing"
+
+
+def test_the_runtime_is_there():
+    """The wheels are for three systems: a missing one is found here and not by a user."""
+    import onnx_asr
+    import onnxruntime
+
+    assert onnx_asr.load_vad and onnxruntime.get_available_providers()
+    assert np.zeros(1).dtype == np.float64

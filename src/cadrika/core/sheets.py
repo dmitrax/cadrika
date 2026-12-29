@@ -179,6 +179,42 @@ def cut(project: Project, arguments: CutOut) -> dict:
     return {"cut": made.model_dump(mode="json"), "removed_frames": removed, "clips": touched}
 
 
+class Times(Arguments):
+    at: list[Clock] = Field(min_length=1)
+    """times in the recording"""
+    recording: str | None = None
+    """may be left out when there is only one"""
+    sheet: str | None = None
+    """may be left out when there is only one"""
+
+
+def times(project: Project, arguments: Times) -> dict:
+    """Where moments of a recording are in the film. A moment that was cut out is found at the
+    next one that was not, and says so."""
+    sheet: Sheet = only(project.sheets, arguments.sheet, "sheet")
+    recording = only(project.recordings, arguments.recording, "recording")
+    kept, start = [], 0
+    for clip in (project.clips[name] for name in sheet.main):
+        if clip.enabled:
+            length = clip.out_frames * time.frame_ticks(sheet.rate)
+            if clip.recording_id == recording.id:
+                kept.append((clip.src_in, clip.src_in + length, start))
+            start += length
+    answer = []
+    for asked in arguments.at:
+        moment = time.parse_clock(asked)
+        # The nearest that is left, and of two copies the first in the film.
+        left = [
+            (max(0, src_in - moment), out + max(0, moment - src_in))
+            for src_in, end, out in kept
+            if end > moment
+        ]
+        late, film = min(left, default=(0, None))
+        shown = None if film is None else time.format_clock(film)
+        answer.append({"at": asked, "film": shown, "cut": film is None or late > 0})
+    return {"times": answer}
+
+
 MODULE = Module(
     "sheet",
     (
@@ -190,5 +226,6 @@ MODULE = Module(
             *("sheet.cut", "Take a range of a recording out of the sheet", "write", CutOut, cut),
             changes=True,
         ),
+        Tool("sheet.times", "Where moments of a recording are in the film", "read", Times, times),
     ),
 )

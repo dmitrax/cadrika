@@ -1,0 +1,14 @@
+# Words that fill a pause. Only one that stands alone between two silences is cut.
+# Compared without case and marks, a repeated letter counts once.
+вот
+ну
+а
+э
+эм
+м
+ам
+угу
+mm
+mm-hmm
+uh
+oh

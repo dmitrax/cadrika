@@ -32,7 +32,11 @@ import sys
 from pathlib import Path, PurePosixPath
 
 # Data files whose contents may hold Cyrillic. Their names are ASCII like any other.
-CYRILLIC_DATA_FILES: frozenset[str] = frozenset()
+CYRILLIC_DATA_FILES: frozenset[str] = frozenset(
+    [
+        "src/cadrika/montage/fillers_ru.txt",
+    ]
+)
 
 # What the repository may hold. Everything else is refused.
 ROOT_FILES = frozenset(
@@ -59,6 +63,8 @@ LISTED_FILES: frozenset[str] = frozenset(
     [
         # A project of schema version 1 as it was written then: synthetic, never regenerated.
         "tests/data/project_v1.json",
+        # Words a speaker fills a pause with, one on a line.
+        "src/cadrika/montage/fillers_ru.txt",
     ]
 )
 

@@ -16,7 +16,16 @@ from pydantic import Field
 
 from cadrika.core import time
 from cadrika.core.errors import CadrikaError
-from cadrika.core.model import Cut, Project, Protected, Recording, Sheet, new_id, recording_length
+from cadrika.core.model import (
+    Cut,
+    Project,
+    Protected,
+    Recording,
+    Sheet,
+    WordRange,
+    new_id,
+    recording_length,
+)
 from cadrika.core.sheets import merged, on_frames, only, take_out
 from cadrika.core.tools import Arguments, Clock, Module, Tool
 
@@ -49,6 +58,7 @@ class Found:
     src_out: int
     reason: str
     edge: Literal["manual", "pause", "word"] = "manual"
+    words: WordRange | None = None
 
 
 def propose(project: Project, arguments: Propose) -> dict:
@@ -90,6 +100,7 @@ def put_forward(project: Project, sheet: Sheet, recording: Recording, found: lis
                 src_asked_in=asked.src_in,
                 src_asked_out=asked.src_out,
                 edge=asked.edge,
+                words=asked.words,
                 reason=asked.reason,
                 state="proposed",
             )

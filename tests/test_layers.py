@@ -13,7 +13,7 @@ import cadrika
 ROOT = Path(cadrika.__file__).parent
 MODULES = {
     *("core", "platform", "ffmpeg", "store", "jobs", "media", "montage", "render", "service"),
-    "adapters",
+    *("speech", "adapters"),
 }
 ALLOWED = {
     "core": set(),
@@ -22,6 +22,7 @@ ALLOWED = {
     "store": {"core", "platform"},
     "jobs": {"core", "platform"},
     "media": {"core", "platform", "ffmpeg"},
+    "speech": {"core", "platform"},
     "montage": {"core"},
     "render": {"core", "platform", "ffmpeg"},
     "service": {"core", "store", "jobs"},

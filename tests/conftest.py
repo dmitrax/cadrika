@@ -1,4 +1,8 @@
 import json
+import math
+import random
+import wave
+from array import array
 
 import pytest
 import video_lab
@@ -58,3 +62,52 @@ def films(tmp_path_factory):
         return made[rate, seconds]
 
     return film
+
+
+RATE = 16_000
+
+
+def sound(*pieces, seed=1):
+    """Noise by pieces: seconds and dB of full scale, None for digital silence."""
+    order = random.Random(seed)
+    samples = array("h")
+    for seconds, level in pieces:
+        peak = 0 if level is None else 32768 * 10 ** (level / 20) * math.sqrt(3)
+        samples.extend(
+            max(-32768, min(32767, round(order.uniform(-peak, peak))))
+            for _ in range(round(seconds * RATE))
+        )
+    return samples
+
+
+def write(path, samples):
+    with wave.open(str(path), "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(RATE)
+        file.writeframes(samples.tobytes())
+    return path
+
+
+@pytest.fixture
+def talk(cadrika, tmp_path):
+    """A recording with the given sound, in a project and whole on the sheet."""
+
+    def start(*pieces):
+        voice = write(tmp_path / "talk.wav", sound(*pieces))
+        film = tmp_path / "talk.mp4"
+        seconds = sum(length for length, _level in pieces)
+        video_lab.run(
+            [
+                *(*video_lab.FFMPEG, "-f", "lavfi"),
+                *("-i", f"color=black:s=64x64:r=25:d={seconds}"),
+                *("-i", voice, "-c:v", "libx264", "-preset", "ultrafast", "-ar", "48000"),
+                *("-c:a", "aac", "-aac_coder", "fast", "-b:a", "96k", film),
+            ]
+        )
+        cadrika("project.create", name="talk")
+        assert cadrika("media.add", path=film)["ok"]
+        cadrika("sheet.append")
+        return cadrika
+
+    return start

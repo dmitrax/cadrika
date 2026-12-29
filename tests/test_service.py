@@ -34,7 +34,11 @@ MENU = {
     "cuts.find_pauses": (
         *("quieter_than longer_than keep_after keep_before recording sheet", True),
     ),
+    "cuts.find_fillers": ("quieter_than recording sheet", True),
     "protect.add": ("src_in! src_out! reason! recording", True),
+    "sheet.times": ("at! recording sheet", False),
+    "speech.install": ("source", False),
+    "speech.transcribe": ("media", True),
     "render.start": ("sheet", False),
 }
 OPTIONS = {"dry_run", "expected_revision", "key", "batch", "agent"}

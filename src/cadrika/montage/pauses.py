@@ -7,9 +7,9 @@ are put. With the margins first, one click in the middle of a pause would keep a
 Everything after the loudness is counted in whole windows: times stay whole ticks.
 """
 
+import bisect
 import itertools
 import wave
-from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,9 +19,11 @@ from pydantic import Field
 
 from cadrika.core import cuts, time
 from cadrika.core.errors import CadrikaError
-from cadrika.core.model import Media, Project, Recording, Sheet, recording_length
-from cadrika.core.sheets import merged, on_frames, only
+from cadrika.core.model import Media, Project, Recording
+from cadrika.core.sheets import only
 from cadrika.core.tools import Arguments, JobContext, Module, Tool
+from cadrika.core.words import Words, load, of_media
+from cadrika.montage.placing import place
 
 WINDOW_MS = 10
 WINDOW = time.TICKS * WINDOW_MS // 1000
@@ -34,6 +36,11 @@ QUIETER_THAN = -45
 # On the five calls this threshold was measured with, speech is 23-30 dB over it and the floor
 # 23-33 dB under it. Closer than this it cannot be trusted to tell one from the other.
 SPEECH_OVER, FLOOR_UNDER = 15, 10
+
+# A word given out this close to the edge of a cut belongs to the speech beside it.
+SLACK = time.TICKS * 30 // 1000
+# Less of the sound than this in words, and what is cut was not understood.
+HEARD_ENOUGH = 0.4
 
 # The sound of a media for listening machines: one channel at 16 kHz, as a WAV file.
 Voice = Callable[[Media, JobContext], Path]
@@ -101,6 +108,46 @@ def wanted(silent: list[tuple[int, int]], length: int, rule: Rule) -> list[cuts.
     return found
 
 
+def words_of(project: Project, media: Media, folder: Path) -> tuple[str, Words] | None:
+    transcript = of_media(project, media.id)
+    return (transcript.id, load(folder, transcript)) if transcript else None
+
+
+def spoken_over(found: list[cuts.Found], words: Words) -> tuple[list[cuts.Found], list[dict]]:
+    """The cuts in which no word was given out, and the others with what was heard there.
+
+    A voice under the threshold looks like silence. The recogniser hears it all the same.
+    """
+    starts = [word.raw_in for word in words.words]
+    clear, doubtful = [], []
+    for piece in found:
+        first = bisect.bisect_left(starts, piece.src_in + SLACK)
+        last = bisect.bisect_right(starts, piece.src_out - SLACK)
+        if first < last:
+            text = " ".join(word.text for word in words.words[first:last])
+            doubtful.append(
+                {
+                    "src_in": time.format_clock(piece.src_in),
+                    "src_out": time.format_clock(piece.src_out),
+                    "heard": text,
+                }
+            )
+        else:
+            clear.append(piece)
+    return clear, doubtful
+
+
+def heard_share(words: Words, silent: list[tuple[int, int]], length: int) -> float:
+    """How much of what sounds is covered by phrases with words in them."""
+    sounding = np.ones(length, dtype=bool)
+    for start, end in silent:
+        sounding[start:end] = False
+    covered = np.zeros(length, dtype=bool)
+    for phrase in words.phrases:
+        covered[phrase.src_in // WINDOW : phrase.src_out // WINDOW + 1] = True
+    return round(float(np.mean(covered[sounding])), 3) if sounding.any() else 1.0
+
+
 class Find(Arguments):
     quieter_than: int | None = Field(None, ge=-90, le=-10)
     """dB of full scale; -45 when left out, and then only for a recording it fits"""
@@ -116,7 +163,7 @@ class Find(Arguments):
     """may be left out when there is only one"""
 
 
-def _media(project: Project, recording: Recording) -> Media:
+def only_media(project: Project, recording: Recording) -> Media:
     media = project.media[recording.members[0].media_id]
     if len(recording.members) > 1 or recording.members[0].src_offset:
         raise CadrikaError("one_file", "pauses are found in a recording of one file so far")
@@ -125,7 +172,7 @@ def _media(project: Project, recording: Recording) -> Media:
     return media
 
 
-def _measured(levels: np.ndarray, asked: int | None) -> dict:
+def measured_levels(levels: np.ndarray, asked: int | None) -> dict:
     if not len(levels):
         raise CadrikaError("no_sound", "the sound is shorter than one window")
     floor, speech = (round(float(np.percentile(levels, share)), 1) for share in (10, 95))
@@ -149,8 +196,9 @@ def module(voice: Voice) -> Module:
         project = context.project()
         recording = only(project.recordings, arguments.recording, "recording")
         only(project.sheets, arguments.sheet, "sheet")
-        levels = loudness(voice(_media(project, recording), context))
-        measured = _measured(levels, arguments.quieter_than)
+        media = only_media(project, recording)
+        levels = loudness(voice(media, context))
+        measured = measured_levels(levels, arguments.quieter_than)
         rule = Rule(
             *(
                 value // WINDOW_MS
@@ -159,14 +207,23 @@ def module(voice: Voice) -> Module:
         )
         silent = silences(levels, measured["quieter_than"])
         found = wanted(silent, len(levels), rule)
+        told: dict = {"found": len(found)}
+        if words := words_of(project, media, context.folder):
+            found, doubtful = spoken_over(found, words[1])
+            share = heard_share(words[1], silent, len(levels))
+            told |= {"listen": doubtful, "heard_share": share}
+            if share < HEARD_ENOUGH:
+                told["notice"] = "most of what sounds was not understood: look at the cuts closely"
+        else:
+            told["notice"] = "there is no transcript: quiet words in the pauses were not looked for"
 
         def edit(project: Project) -> dict:
             sheet = only(project.sheets, arguments.sheet, "sheet")
             return {
                 "levels": measured,
                 "silent_share": round(sum(end - start for start, end in silent) / len(levels), 3),
-                "found": len(found),
-                **_put(project, sheet, project.recordings[recording.id], found),
+                **told,
+                **place(project, sheet, project.recordings[recording.id], found, "pause"),
             }
 
         return context.commit(edit)
@@ -175,52 +232,3 @@ def module(voice: Voice) -> Module:
         "pauses",
         (Tool("cuts.find_pauses", "Propose to shorten long pauses", "job", Find, find, True),),
     )
-
-
-def _put(project: Project, sheet: Sheet, recording: Recording, found: list[cuts.Found]) -> dict:
-    """The pauses of the last search take the place of those of the one before."""
-    if sheet.rate is None:
-        raise CadrikaError("nothing_to_cut", "the sheet has no clips")
-    here = [
-        cut
-        for cut in project.cuts.values()
-        if (cut.sheet_id, cut.recording_id, cut.kind) == (sheet.id, recording.id, "cut_all")
-    ]
-    for cut in here:
-        if cut.edge == "pause" and cut.state == "proposed":
-            del project.cuts[cut.id]
-    rest = [cut for cut in here if cut.id in project.cuts]
-    # A pause turned down stays turned down when another search puts its edges elsewhere.
-    turned_down = [(cut.src_in, cut.src_out) for cut in rest if cut.state == "rejected"]
-    kept_safe = [
-        (keep.src_in, keep.src_out)
-        for keep in project.protected.values()
-        if keep.recording_id == recording.id
-    ]
-    gone = merged(
-        [(cut.src_in, cut.src_out) for cut in rest if cut.state in ("proposed", "applied")]
-    )
-    length = recording_length(project, recording)
-    shown = cuts.on_sheet(project, sheet).get(recording.id, [])
-    left_out: Counter = Counter()
-    chosen = []
-    for piece in found:
-        if _meets(piece, turned_down):
-            left_out["rejected_before"] += 1
-        elif _meets(piece, kept_safe):
-            left_out["protected"] += 1
-        elif _inside(on_frames(sheet.rate, piece.src_in, piece.src_out, length), gone):
-            left_out["inside_other_cuts"] += 1
-        elif not _meets(piece, shown):
-            left_out["not_on_the_sheet"] += 1
-        else:
-            chosen.append(piece)
-    return cuts.put_forward(project, sheet, recording, chosen) | {"left_out": dict(left_out)}
-
-
-def _meets(piece: cuts.Found, ranges: list[tuple[int, int]]) -> bool:
-    return any(start < piece.src_out and piece.src_in < end for start, end in ranges)
-
-
-def _inside(edges: tuple[int, int], ranges: list[tuple[int, int]]) -> bool:
-    return any(start <= edges[0] and edges[1] <= end for start, end in ranges)

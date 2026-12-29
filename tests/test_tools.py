@@ -10,7 +10,7 @@ import zipfile
 import pytest
 
 from cadrika.core.errors import CadrikaError
-from cadrika.platform import manifest, tools
+from cadrika.platform import download, manifest, tools
 
 NAMES = ("ffmpeg", "ffprobe")
 
@@ -116,7 +116,7 @@ def test_vendor_is_gone(pin, tmp_path):
     assert "--source" in caught.value.hint
 
 
-@pytest.mark.parametrize(("status", "asked"), [(403, 1), (503, tools.ATTEMPTS)])
+@pytest.mark.parametrize(("status", "asked"), [(403, 1), (503, download.ATTEMPTS)])
 def test_a_refusal_is_not_repeated(pin, monkeypatch, status, asked):
     names = []
 

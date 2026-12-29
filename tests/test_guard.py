@@ -94,13 +94,12 @@ class Staged(SampleRepo):
     def test_data_file_may_hold_cyrillic_but_its_name_may_not(self):
         names = ["data/fillers.txt", f"data/{CYRILLIC}.txt"]
         source = GUARD.read_text(encoding="utf-8")
-        empty = "CYRILLIC_DATA_FILES: frozenset[str] = frozenset()"
-        self.assertIn(empty, source)
+        words = "CYRILLIC_DATA_FILES: frozenset[str] = frozenset(\n    ["
+        self.assertIn(words, source)
         patched = self.temp / "guard.py"
         files = "LISTED_FILES: frozenset[str] = frozenset(\n    ["
         self.assertIn(files, source)
-        listed = f"frozenset({names!r})"
-        source = source.replace(empty, f"CYRILLIC_DATA_FILES = {listed}")
+        source = source.replace(words, f"{words}\n        *{names!r},")
         source = source.replace(files, f"{files}\n        *{names!r},")
         patched.write_text(source, encoding="utf-8")
         self.write(names[0], CYRILLIC)

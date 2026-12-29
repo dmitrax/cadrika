@@ -4,43 +4,16 @@ The sound is made here, number by number. How well this works on speech is measu
 calls, outside the repository.
 """
 
-import math
-import random
-import wave
-from array import array
-
 import numpy as np
 import pytest
 import video_lab
+from conftest import sound, write
 
 from cadrika.core import time
 from cadrika.montage import pauses
 from cadrika.store.folder import ProjectFolder
 
-RATE = 16_000
 RULE = pauses.Rule(60, 18, 22)
-
-
-def sound(*pieces, seed=1):
-    """Noise by pieces: seconds and dB of full scale, None for digital silence."""
-    order = random.Random(seed)
-    samples = array("h")
-    for seconds, level in pieces:
-        peak = 0 if level is None else 32768 * 10 ** (level / 20) * math.sqrt(3)
-        samples.extend(
-            max(-32768, min(32767, round(order.uniform(-peak, peak))))
-            for _ in range(round(seconds * RATE))
-        )
-    return samples
-
-
-def write(path, samples):
-    with wave.open(str(path), "wb") as file:
-        file.setnchannels(1)
-        file.setsampwidth(2)
-        file.setframerate(RATE)
-        file.writeframes(samples.tobytes())
-    return path
 
 
 def pieces(tmp_path, *parts, quieter_than=-45):
@@ -94,24 +67,11 @@ def test_the_ends_have_margins_of_their_own(tmp_path):
 
 
 @pytest.fixture
-def call(cadrika, tmp_path):
-    """A call of a minute in a project: talk with a pause of a second after every four."""
+def call(talk):
+    """A call of a minute: talk with a pause of a second after every four."""
 
     def start(speech=-18, floor=-70):
-        talk = [part for _ in range(12) for part in ((4, speech), (1, floor))]
-        voice = write(tmp_path / "talk.wav", sound(*talk))
-        film = tmp_path / "call.mp4"
-        video_lab.run(
-            [
-                *(*video_lab.FFMPEG, "-f", "lavfi", "-i", "color=black:s=64x64:r=25:d=60"),
-                *("-i", voice, "-c:v", "libx264", "-preset", "ultrafast", "-ar", "48000"),
-                *("-c:a", "aac", "-aac_coder", "fast", "-b:a", "96k", film),
-            ]
-        )
-        cadrika("project.create", name="call")
-        assert cadrika("media.add", path=film)["ok"]
-        cadrika("sheet.append")
-        return cadrika
+        return talk(*(part for _ in range(12) for part in ((4, speech), (1, floor))))
 
     return start
 
