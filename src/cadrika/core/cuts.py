@@ -8,6 +8,7 @@ nobody can apply what was not looked at, or what has changed since.
 import hashlib
 import json
 from collections import Counter
+from dataclasses import dataclass
 from fractions import Fraction
 from typing import Literal
 
@@ -15,7 +16,7 @@ from pydantic import Field
 
 from cadrika.core import time
 from cadrika.core.errors import CadrikaError
-from cadrika.core.model import Cut, Project, Protected, Sheet, new_id, recording_length
+from cadrika.core.model import Cut, Project, Protected, Recording, Sheet, new_id, recording_length
 from cadrika.core.sheets import merged, on_frames, only, take_out
 from cadrika.core.tools import Arguments, Clock, Module, Tool
 
@@ -40,10 +41,28 @@ class Propose(Arguments):
     """may be left out when there is only one"""
 
 
+@dataclass(frozen=True)
+class Found:
+    """A cut to propose, in ticks of the recording, before it is put on whole frames."""
+
+    src_in: int
+    src_out: int
+    reason: str
+    edge: Literal["manual", "pause", "word"] = "manual"
+
+
 def propose(project: Project, arguments: Propose) -> dict:
-    """What was already proposed, applied or rejected with the same edges is left as it is."""
     sheet: Sheet = only(project.sheets, arguments.sheet, "sheet")
     recording = only(project.recordings, arguments.recording, "recording")
+    found = [
+        Found(time.parse_clock(cut.src_in), time.parse_clock(cut.src_out), cut.reason)
+        for cut in arguments.cuts
+    ]
+    return put_forward(project, sheet, recording, found)
+
+
+def put_forward(project: Project, sheet: Sheet, recording: Recording, found: list[Found]) -> dict:
+    """What was already proposed, applied or rejected with the same edges is left as it is."""
     if sheet.rate is None:
         raise CadrikaError("nothing_to_cut", "the sheet has no clips")
     length = recording_length(project, recording)
@@ -53,9 +72,8 @@ def propose(project: Project, arguments: Propose) -> dict:
         if (cut.sheet_id, cut.recording_id, cut.kind) == (sheet.id, recording.id, "cut_all")
     }
     before, wrong = Counter(), []
-    for number, wanted in enumerate(arguments.cuts):
-        asked = time.parse_clock(wanted.src_in), time.parse_clock(wanted.src_out)
-        edges = on_frames(sheet.rate, *asked, length)
+    for number, asked in enumerate(found):
+        edges = on_frames(sheet.rate, asked.src_in, asked.src_out, length)
         if edges[1] <= edges[0]:
             wrong.append(
                 {"argument": f"cuts.{number}", "problem": "holds no whole frame of the recording"}
@@ -69,16 +87,17 @@ def propose(project: Project, arguments: Propose) -> dict:
                 recording_id=recording.id,
                 src_in=edges[0],
                 src_out=edges[1],
-                src_asked_in=asked[0],
-                src_asked_out=asked[1],
-                reason=wanted.reason,
+                src_asked_in=asked.src_in,
+                src_asked_out=asked.src_out,
+                edge=asked.edge,
+                reason=asked.reason,
                 state="proposed",
             )
             project.cuts[cut.id] = cut
             known[edges] = "proposed"
     if wrong:
         raise CadrikaError("empty_range", f"{len(wrong)} of the cuts are empty", details=wrong)
-    return {"proposed": len(arguments.cuts) - before.total(), "known_before": dict(before)}
+    return {"proposed": len(found) - before.total(), "known_before": dict(before)}
 
 
 def _proposed(project: Project, sheet: Sheet) -> list[Cut]:
@@ -247,15 +266,20 @@ def _shortest(project: Project, sheet: Sheet) -> list[dict]:
     ]
 
 
-def _absent(project: Project, sheet: Sheet, cuts: list[Cut]) -> list[dict]:
-    """Cuts that would take nothing: their time is off the sheet already."""
-    frame = time.frame_ticks(sheet.rate)
+def on_sheet(project: Project, sheet: Sheet) -> dict[str, list[tuple[int, int]]]:
+    """What of each recording is on the main track."""
+    frame = time.frame_ticks(sheet.rate) if sheet.rate else 0
     kept: dict[str, list[tuple[int, int]]] = {}
     for clip in (project.clips[name] for name in sheet.main):
         kept.setdefault(clip.recording_id, []).append(
             (clip.src_in, clip.src_in + clip.out_frames * frame)
         )
-    kept = {name: merged(ranges) for name, ranges in kept.items()}
+    return {name: merged(ranges) for name, ranges in kept.items()}
+
+
+def _absent(project: Project, sheet: Sheet, cuts: list[Cut]) -> list[dict]:
+    """Cuts that would take nothing: their time is off the sheet already."""
+    kept = on_sheet(project, sheet)
     return [
         _show(cut)
         for cut in cuts

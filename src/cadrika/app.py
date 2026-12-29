@@ -7,6 +7,7 @@ from cadrika.core import cuts
 from cadrika.core import sheets as core_sheets
 from cadrika.ffmpeg import setup
 from cadrika.media import library
+from cadrika.montage import pauses
 from cadrika.render import sheets as render_sheets
 from cadrika.service import Service
 
@@ -18,6 +19,7 @@ def build() -> Service:
             library.MODULE,
             core_sheets.MODULE,
             cuts.MODULE,
+            pauses.module(library.voice),
             render_sheets.module(library.source),
         ]
     )

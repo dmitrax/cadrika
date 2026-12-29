@@ -31,6 +31,9 @@ MENU = {
     "cuts.reject": ("cuts!", True),
     "cuts.preview": ("sheet", False),
     "cuts.apply": ("seen! sheet", True),
+    "cuts.find_pauses": (
+        *("quieter_than longer_than keep_after keep_before recording sheet", True),
+    ),
     "protect.add": ("src_in! src_out! reason! recording", True),
     "render.start": ("sheet", False),
 }

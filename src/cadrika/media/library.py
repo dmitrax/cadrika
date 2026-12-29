@@ -23,6 +23,8 @@ from cadrika.platform.files import replacing
 # Raised when the same file begins to give other derived files.
 VERSION = 1
 
+VOICE_RATE = 16_000
+
 
 def _folder(sha256: str) -> Path:
     return paths.cache_dir() / "media" / f"{sha256}-v{VERSION}"
@@ -91,6 +93,25 @@ def source(media: Media, folder: Path, monitor: Monitor) -> Source:
         video=_picture(original, file.sha256, rate, monitor) if conform else original,
         audio=_sound(original, file.sha256, monitor) if media.audio else None,
     )
+
+
+def voice(media: Media, context: JobContext) -> Path:
+    """The sound for those that listen to speech: one channel at 16 kHz, on the same clock."""
+    monitor = Monitor.of(context)
+    file = media.files[0]
+    target = _folder(file.sha256) / "voice.wav"
+    if not target.exists():
+        sound = source(media, context.folder, monitor).audio
+        with replacing(target) as temporary:
+            ffmpeg(
+                [
+                    *("-i", sound, "-ac", "1", "-ar", str(VOICE_RATE)),
+                    *("-c:a", "pcm_s16le", "-rf64", "never", temporary),
+                ],
+                counts="out_time_us",
+                monitor=monitor,
+            )
+    return target
 
 
 def _absolute(text: str) -> str:

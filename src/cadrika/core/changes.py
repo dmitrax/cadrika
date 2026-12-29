@@ -13,7 +13,7 @@ from cadrika.core.model import EDITED, SECTIONS
 Change = dict
 
 # Names of one kind in an answer: a batch touches thousands, and nobody reads them.
-NAMED = 100
+NAMED = 20
 
 
 def _entities(raw: dict, sections: tuple[str, ...]) -> dict[str, dict]:
