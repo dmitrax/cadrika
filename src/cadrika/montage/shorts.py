@@ -15,6 +15,7 @@ from cadrika.core import captions, letters, time
 from cadrika.core.approvals import short_of
 from cadrika.core.captions import left_of
 from cadrika.core.errors import CadrikaError
+from cadrika.core.looks import Look
 from cadrika.core.model import (
     Art,
     Canvas,
@@ -102,27 +103,14 @@ class Read(Arguments):
     """of the short; may be left out when there is only one sheet"""
 
 
-class SetStyle(Arguments):
+class SetStyle(Look):
     sheets: list[str] = Field(default_factory=list)
     """the shorts to change; without it, all of them"""
-    accent: str | None = Field(None, pattern=r"^#[0-9a-f]{6}$")
-    """the other colour"""
-    color: str | None = Field(None, pattern=r"^#[0-9a-f]{6}$")
     hook_font: str | None = None
     """a TrueType file of one weight; it is copied into the project"""
-    hook_size: int | None = Field(None, ge=20, le=400)
-    """in pixels, as everything here"""
     hook_letters: Literal["as_written", "capitals"] | None = None
     captions_font: str | None = None
-    captions_size: int | None = Field(None, ge=20, le=400)
     captions_letters: Literal["as_written", "capitals"] | None = None
-    shade: int | None = Field(None, ge=0, le=100)
-    """how dark it is under the captions, in percent"""
-    top: int | None = Field(None, ge=0, le=900)
-    """what is left empty over the hook"""
-    bottom: int | None = Field(None, ge=0, le=1500)
-    """what is left empty under the captions: more of it moves them up"""
-    side: int | None = Field(None, ge=0, le=400)
 
 
 # --- fonts --------------------------------------------------------------------------------------
@@ -435,13 +423,10 @@ def module(voice: Voice) -> Module:
             if not chosen:
                 raise CadrikaError("no_shorts", "there are no shorts", hint="shorts.add")
             for short in chosen:
-                for name in ("color", "accent", "shade", "top", "bottom", "side"):
-                    if (value := getattr(arguments, name)) is not None:
-                        setattr(short.style, name, value)
+                short.style = arguments.on(short.style)
                 for name in ("hook", "captions"):
                     look: Letters = getattr(short.style, name)
                     look.font = fonts.get(name, look.font)
-                    look.size = getattr(arguments, f"{name}_size") or look.size
                     if case := getattr(arguments, f"{name}_letters"):
                         look.upper = case == "capitals"
             _refuse(project, chosen, context.folder)

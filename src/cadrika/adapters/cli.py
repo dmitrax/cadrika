@@ -9,10 +9,10 @@ import sys
 import traceback
 from pathlib import Path
 
-from cadrika.service import CadrikaError, Service
+from cadrika.service import CadrikaError, Desk, Service
 
 CHANNEL = "cli"
-WORKER = "worker"
+WORKER, EDITOR = "worker", "editor"
 
 
 def _kind(schema: dict) -> str:
@@ -95,6 +95,9 @@ def parser(menu: list[dict]) -> argparse.ArgumentParser:
         _add(command.add_argument_group("for every edit"), "option", tool["options"])
     worker = commands.add_parser(WORKER, help="Do the jobs of the queue", allow_abbrev=False)
     worker.add_argument("--until-empty", action="store_true", help="end when nothing is left")
+    editor = commands.add_parser(EDITOR, help="A window to change shorts in", allow_abbrev=False)
+    editor.add_argument("--project", type=Path, default=Path(), metavar="DIR", help="default: here")
+    editor.add_argument("--no-window", action="store_true", help="only tell the address")
     return top
 
 
@@ -105,13 +108,24 @@ def _print(answer: dict, indent: int | None) -> None:
     print(json.dumps(answer, indent=indent, ensure_ascii=plain), flush=True)
 
 
-def main(service: Service, argv: list[str]) -> int:
+def _tell(answer: dict) -> None:
+    _print({"ok": True, **answer}, None)
+
+
+def main(service: Service, argv: list[str], desk: Desk | None = None) -> int:
     menu = service.menu()
     parsed = vars(parser(menu).parse_args(argv))
     try:
         if parsed["tool"] == WORKER:
             for job in service.work(until_empty=parsed["until_empty"]):
                 _print(job, None)
+            return 0
+        if parsed["tool"] == EDITOR:
+            # The web is heavy to import, and no other command needs it.
+            from cadrika.adapters import web
+
+            shown = None if parsed["no_window"] else desk
+            web.serve(service, parsed["project"], shown, desk.theme if desk else None, _tell)
             return 0
         tool = next(tool for tool in menu if tool["name"] == parsed["tool"])
         answer = service.call(

@@ -9,9 +9,10 @@ from cadrika.ffmpeg import setup
 from cadrika.jobs import queue
 from cadrika.media import library, look
 from cadrika.montage import fillers, pauses, phrases, reading, scenes, shorts
-from cadrika.render import cache, faces, page, review, shorts_page
+from cadrika.platform import paths, window
+from cadrika.render import cache, faces, live, page, review, shorts_page
 from cadrika.render import sheets as render_sheets
-from cadrika.service import Service
+from cadrika.service import Desk, Service
 from cadrika.speech import transcribe
 
 
@@ -37,10 +38,12 @@ def build() -> Service:
             page.MODULE,
             faces.module(library.source),
             shorts_page.module(library.source),
+            live.module(library.source),
             cache.module(queue.running),
         ]
     )
 
 
 def main() -> None:
-    sys.exit(cli.main(build(), sys.argv[1:]))
+    desk = Desk(window.open_window, paths.data_dir() / "theme")
+    sys.exit(cli.main(build(), sys.argv[1:], desk))

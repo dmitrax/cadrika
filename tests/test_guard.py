@@ -87,6 +87,23 @@ class Staged(SampleRepo):
             self.assertIn(f"guard: {name}: not code", done.stderr)
             self.assertIn(f"guard: {name}:1: Cyrillic", done.stderr)
 
+    def test_the_page_of_the_editor_lets_no_other_page_in(self):
+        place = "src/cadrika/adapters/web"
+        for name in ("editor.html", "editor.css", "editor.js"):
+            self.write(f"{place}/{name}", "plain\n")
+        self.git("add", "-A")
+        self.expect(self.python(GUARD, "--staged"), 0)
+        neighbours = (f"{place}/other.js", f"{place}/film.html", "src/cadrika/editor.js")
+        for name in neighbours:
+            self.write(name, "plain\n")
+        self.write(f"{place}/editor.js", f"// {CYRILLIC}\n")
+        self.git("add", "-A")
+        done = self.python(GUARD, "--staged")
+        self.expect(done, 1)
+        for name in neighbours:
+            self.assertIn(f"guard: {name}: not code", done.stderr)
+        self.assertIn(f"guard: {place}/editor.js:1: Cyrillic", done.stderr)
+
     def test_a_listed_font_opens_no_door_for_another(self):
         place = self.repo / "src/cadrika/core/fonts"
         place.mkdir(parents=True)

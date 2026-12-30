@@ -13,6 +13,7 @@ from cadrika.core.model import (
     Project,
     Recording,
     Sheet,
+    Style,
     new_id,
     recording_length,
 )
@@ -28,6 +29,33 @@ def span(project: Project, recording: Recording, src_in: str, src_out: str | Non
     if last <= first:
         raise CadrikaError("empty_range", "the range is empty or outside the recording")
     return {"src_in": first, "src_out": last}
+
+
+class Look(Arguments):
+    """The numbers of how the words of a short look. What is left out stays as it is."""
+
+    accent: str | None = Field(None, pattern=r"^#[0-9a-f]{6}$")
+    """the other colour"""
+    color: str | None = Field(None, pattern=r"^#[0-9a-f]{6}$")
+    hook_size: int | None = Field(None, ge=20, le=400)
+    """in pixels, as everything here"""
+    captions_size: int | None = Field(None, ge=20, le=400)
+    shade: int | None = Field(None, ge=0, le=100)
+    """how dark it is under the captions, in percent"""
+    top: int | None = Field(None, ge=0, le=900)
+    """what is left empty over the hook"""
+    bottom: int | None = Field(None, ge=0, le=1500)
+    """what is left empty under the captions: more of it moves them up"""
+    side: int | None = Field(None, ge=0, le=400)
+
+    def on(self, style: Style) -> Style:
+        made = style.model_copy(deep=True)
+        for name in ("color", "accent", "shade", "top", "bottom", "side"):
+            if (value := getattr(self, name)) is not None:
+                setattr(made, name, value)
+        made.hook.size = self.hook_size or made.hook.size
+        made.captions.size = self.captions_size or made.captions.size
+        return made
 
 
 class SetCanvas(Arguments):

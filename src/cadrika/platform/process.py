@@ -23,11 +23,21 @@ class Done:
     err: str
 
 
-def run(command: list[str | Path], *, cwd: Path | None = None) -> Done:
-    """A short program, to its end. It never reads our stdin: that may be somebody's protocol."""
-    done = subprocess.run(
-        [str(part) for part in command], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True
-    )
+def run(
+    command: list[str | Path], *, cwd: Path | None = None, seconds: float | None = None
+) -> Done:
+    """A short program, to its end. It never reads our stdin: that may be somebody's protocol.
+    One that takes longer than `seconds` is killed, and its code is not 0."""
+    try:
+        done = subprocess.run(
+            [str(part) for part in command],
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=seconds,
+        )
+    except subprocess.TimeoutExpired:
+        return Done(-1, b"", f"still running after {seconds:g} s")
     return Done(done.returncode, done.stdout, done.stderr.decode("utf-8", "replace"))
 
 

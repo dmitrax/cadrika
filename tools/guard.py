@@ -34,6 +34,7 @@ from pathlib import Path, PurePosixPath
 # Data files whose contents may hold Cyrillic. Their names are ASCII like any other.
 CYRILLIC_DATA_FILES: frozenset[str] = frozenset(
     [
+        "src/cadrika/adapters/web/editor_ru.json",
         "src/cadrika/montage/fillers_ru.txt",
         "src/cadrika/render/page_ru.json",
         "src/cadrika/render/shorts_ru.json",
@@ -76,6 +77,12 @@ LISTED_FILES: frozenset[str] = frozenset(
         # Labels of the pages a person approves films by.
         "src/cadrika/render/page_ru.json",
         "src/cadrika/render/shorts_ru.json",
+        # The page of the editor, and its labels in another language. Not the kinds: one more file
+        # of a kind is one more question.
+        "src/cadrika/adapters/web/editor.html",
+        "src/cadrika/adapters/web/editor.css",
+        "src/cadrika/adapters/web/editor.js",
+        "src/cadrika/adapters/web/editor_ru.json",
         # The letters of hooks and captions, under the SIL Open Font License.
         "src/cadrika/core/fonts/Unbounded-Bold.ttf",
         "src/cadrika/core/fonts/Unbounded-OFL.txt",

@@ -1,7 +1,7 @@
 """The one layer every adapter talks to: a menu of tools, and one way to call them."""
 
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from time import sleep
@@ -17,7 +17,17 @@ from cadrika.jobs import queue
 from cadrika.jobs.worker import Handle, do_one, stop_politely, work
 from cadrika.store.folder import Call, ProjectFolder
 
-__all__ = ["CadrikaError", "Options", "Service"]
+__all__ = ["CadrikaError", "Desk", "Options", "Service", "stop_politely"]
+
+
+@dataclass(frozen=True)
+class Desk:
+    """What a window needs of the machine it is on."""
+
+    open_window: Callable[[str], None]
+    """shows an address to the person at this machine"""
+    theme: Path
+    """a folder with a look of its own; it may be missing"""
 
 
 class Options(Arguments):

@@ -29,7 +29,7 @@ def cache_dir() -> Path:
 
 
 def data_dir() -> Path:
-    """The installed ffmpeg."""
+    """The installed ffmpeg, the models, and the look of the editor."""
     return _root("data")
 
 

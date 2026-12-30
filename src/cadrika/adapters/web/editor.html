@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Cadrika</title>
+<link rel="stylesheet" href="/theme/theme.css">
+<link rel="stylesheet" href="/editor.css">
+</head>
+<body>
+<aside class="words" aria-labelledby="words-hook">
+  <h2 id="words-hook" data-label="hook"></h2>
+  <p class="hook" id="hook"></p>
+  <h2 data-label="captions"></h2>
+  <ol id="screens"></ol>
+</aside>
+<main>
+  <div class="shot" id="shot">
+    <video id="film" playsinline preload="auto"></video>
+    <img id="frame" alt="">
+  </div>
+  <div class="play">
+    <button id="play"></button>
+    <input id="time" type="range" min="0" value="0">
+    <output id="clock"></output>
+  </div>
+  <div class="under">
+    <button id="before" data-label="before" data-hint="before_hint"></button>
+    <p id="told" role="status"></p>
+  </div>
+</main>
+<aside class="looks">
+  <section id="people">
+    <h2 data-label="retouch"></h2>
+  </section>
+  <section>
+    <h2 data-label="shade"></h2>
+    <label><span data-label="strength"></span><input type="range" name="shade" min="0" max="100"><output></output></label>
+  </section>
+  <section>
+    <h2 data-label="text"></h2>
+    <label><span data-label="hook_size"></span><input type="range" name="hook_size" min="40" max="140"><output></output></label>
+    <label><span data-label="captions_size"></span><input type="range" name="captions_size" min="60" max="220"><output></output></label>
+    <div class="colors" data-color="color"><span data-label="color"></span></div>
+    <div class="colors" data-color="accent"><span data-label="accent"></span></div>
+  </section>
+  <section>
+    <h2 data-label="margins"></h2>
+    <label><span data-label="top"></span><input type="range" name="top" min="0" max="600"><output></output></label>
+    <label><span data-label="bottom"></span><input type="range" name="bottom" min="0" max="1200"><output></output></label>
+    <label><span data-label="side"></span><input type="range" name="side" min="20" max="300"><output></output></label>
+  </section>
+</aside>
+<nav id="shorts"></nav>
+<script type="module" src="/editor.js"></script>
+</body>
+</html>

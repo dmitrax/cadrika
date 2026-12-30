@@ -60,9 +60,14 @@ MENU = {
     "shorts.add": ("transcript! shorts! sheet", True),
     "shorts.write": ("shorts!", True),
     "shorts.style": (
-        "sheets accent color hook_font hook_size hook_letters captions_font captions_size "
-        "captions_letters shade top bottom side",
+        "accent color hook_size captions_size shade top bottom side "
+        "sheets hook_font hook_letters captions_font captions_letters",
         True,
+    ),
+    "shorts.show": ("", False),
+    "frame.show": (
+        "accent color hook_size captions_size shade top bottom side sheet! at! retouch small",
+        False,
     ),
     "shorts.approve": ("seen!", True),
     "captions.text": ("sheet", False),
