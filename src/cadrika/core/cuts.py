@@ -279,25 +279,21 @@ def preview(project: Project, arguments: Preview) -> dict:
     seen = _code(project, sheet, cuts)
     before = _length(project, sheet)
     trial = project.model_copy(deep=True)
-    removed = _make(trial, trial.sheets[sheet.id], _proposed(trial, trial.sheets[sheet.id]))
-    reasons: dict[str, dict] = {}
-    for cut in cuts:
-        # The same words are written in many ways: `filler: Uh` and `filler: uh.` are one row.
-        reason = cut.reason.partition(":")[0] if cut.edge == "word" else cut.reason
-        entry = reasons.setdefault(reason, {"cuts": 0, "ticks": 0})
-        entry["cuts"] += 1
-        entry["ticks"] += cut.src_out - cut.src_in
+    reasons = _by_reason(trial, trial.sheets[sheet.id])
     return {
         "revision": project.revision,
         "seen": seen,
         "cuts": len(cuts),
-        "removed_frames": removed,
+        "removed_frames": sum(entry["frames"] for entry in reasons.values()),
         "length": {
             "before": time.format_clock(before),
             "after": time.format_clock(_length(trial, trial.sheets[sheet.id])),
         },
         "reasons": {
-            reason: {"cuts": entry["cuts"], "seconds": _seconds(entry["ticks"])}
+            reason: {
+                "cuts": entry["cuts"],
+                "seconds": _seconds(entry["frames"] * time.frame_ticks(sheet.rate)),
+            }
             for reason, entry in reasons.items()
         },
         "longest": [
@@ -306,6 +302,23 @@ def preview(project: Project, arguments: Preview) -> dict:
         "shortest_left": _shortest(trial, trial.sheets[sheet.id]),
         "not_on_the_sheet": _absent(project, sheet, cuts),
         "conflicts": _conflicts(project, cuts),
+    }
+
+
+def _by_reason(project: Project, sheet: Sheet) -> dict[str, dict]:
+    """Make the proposed cuts, one reason after another, and tell what each of them took.
+
+    A time that two cuts cover goes to what was meant, then to a filler, then to a pause.
+    """
+    order = ("manual", "word", "pause")
+    groups: dict[str, list[Cut]] = {}
+    for cut in sorted(_proposed(project, sheet), key=lambda cut: order.index(cut.edge)):
+        # The same words are written in many ways: `filler: Uh` and `filler: uh.` are one row.
+        reason = cut.reason.partition(":")[0] if cut.edge == "word" else cut.reason
+        groups.setdefault(reason, []).append(cut)
+    return {
+        reason: {"cuts": len(cuts), "frames": _make(project, sheet, cuts)}
+        for reason, cuts in groups.items()
     }
 
 

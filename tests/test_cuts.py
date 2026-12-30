@@ -47,7 +47,7 @@ def test_from_a_list_to_a_film(one, propose, tmp_path):
     proposed = folder.load()
     seen = one("cuts.preview")
     assert (seen["cuts"], seen["removed_frames"], seen["conflicts"]) == (3, 58, [])
-    assert seen["reasons"] == {"a pause": {"cuts": 3, "seconds": 2.033}}
+    assert seen["reasons"] == {"a pause": {"cuts": 3, "seconds": 1.933}}
     assert seen["length"] == {"before": "0:00:06.000", "after": "0:00:04.067"}
     assert folder.load() == proposed
     answer = one("cuts.apply", seen=seen["seen"])
@@ -185,10 +185,19 @@ def test_many_at_once_are_the_same_as_one_by_one(seed):
             assert error.code == "nothing_to_cut"
     many.protected.clear()
     cuts.propose(many, cuts.Propose(cuts=wanted, **where))
+    for cut in many.cuts.values():
+        if cut.state == "proposed":
+            cut.edge = order.choice(("manual", "word", "pause"))
+            cut.reason = f"{cut.edge}: {order.randrange(3)}"
     seen = cuts.preview(many, cuts.Preview(sheet="sheet_main"))
     made = cuts.apply(many, cuts.Apply(seen=seen["seen"], sheet="sheet_main"))
     assert track(many) == track(single)
     assert made["removed_frames"] == seen["removed_frames"] == taken
+    # What two cuts both cover is told once.
+    told = sum(reason["seconds"] for reason in seen["reasons"].values())
+    assert abs(told - taken * 1001 / 30000) < 0.01
+    assert sum(reason["cuts"] for reason in seen["reasons"].values()) == seen["cuts"]
+    assert seen["shortest_left"] == cuts._shortest(many, many.sheets["sheet_main"])
 
 
 def shown(project):
@@ -269,6 +278,23 @@ def test_a_recording_out_of_order_has_no_place_to_give_back_to(one, propose):
     one("sheet.append", src_in=0, src_out=3)
     name = one("cuts.list", state="applied")["cuts"][0]["id"]
     assert one("cuts.restore", cuts=name)["error"]["code"] == "not_in_order"
+
+
+def test_what_two_cuts_cover_goes_to_the_one_that_was_meant(one, propose, tmp_path):
+    propose((1, 2), (1.5, 3))
+    folder = ProjectFolder(tmp_path / "project")
+
+    def name(project):
+        first, second = sorted(project.cuts.values(), key=lambda cut: cut.src_in)
+        first.edge = first.reason = "pause"
+        second.reason = "said twice"
+        return {}
+
+    folder.commit(name, Call("test"))
+    assert one("cuts.preview")["reasons"] == {
+        "said twice": {"cuts": 1, "seconds": 1.5},
+        "pause": {"cuts": 1, "seconds": 0.5},
+    }
 
 
 def test_a_thousand_names_are_not_an_answer(tmp_path):
