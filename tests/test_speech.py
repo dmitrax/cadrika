@@ -382,6 +382,20 @@ def test_a_cut_pause_takes_no_word_out_of_the_text(quote):
     assert set(marks) <= set(beside)
 
 
+def test_a_cut_filler_is_not_a_join_to_read_again(quote):
+    """No thought is broken by it, and the places where one may be are lost among them."""
+    one, call = quote
+    one("cuts.find_fillers")
+    one("cuts.apply", seen=one("cuts.preview")["seen"])
+    marks = [line for line in one("words.read", film=True)["lines"] if "  cut: " in line]
+    assert len(marks) == 2
+    assert one("words.read", joins=True)["lines"] == []
+    # Fillers and words that were meant, in one mark.
+    call((6, 7, "five six"))
+    one("cuts.apply", seen=one("cuts.preview")["seen"])
+    assert any("cut: five Six Uh" in line for line in one("words.read", joins=True)["lines"])
+
+
 def test_the_first_and_the_last_words_take_the_ends(quote):
     one, call = quote
     call((0, 1, "one two"), (10, 10, "seven"))

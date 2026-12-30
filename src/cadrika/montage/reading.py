@@ -29,7 +29,8 @@ class Read(Arguments):
     film: bool = False
     """only what is on the sheet now, with a mark where words were cut"""
     joins: bool = False
-    """only the lines beside a mark, to see whether what is left still makes sense"""
+    """only the lines beside words that were cut, to see whether what is left still makes sense;
+    a filler alone breaks no thought and is not such a place"""
     characters: int = Field(12_000, ge=200, le=40_000)
     """about how much text to give at once"""
     recording: str | None = None
@@ -72,13 +73,13 @@ def lines(words: list[Word], left: list[bool]) -> list[tuple[int, int, str]]:
 
 def _left(
     project: Project, sheet: Sheet, recording: Recording, transcript: str, words: list[Word]
-) -> list[bool]:
-    """Whether each word is on the sheet.
+) -> tuple[list[bool], set[int]]:
+    """Whether each word is on the sheet, and the numbers of those cut as fillers only.
 
     The time of a word may be off by more than its length, so it is the last thing asked: a cut
     pause took no word at all, and a cut made by words took exactly those.
     """
-    known, unknown, gone = [], [], set()
+    known, unknown, meant, fillers = [], [], set(), set()
     for cut in project.cuts.values():
         if (cut.sheet_id, cut.recording_id, cut.kind, cut.state) != (
             *(sheet.id, recording.id, "cut_all", "applied"),
@@ -86,7 +87,8 @@ def _left(
             continue
         span = (cut.src_in, cut.src_out)
         if cut.words and cut.words.transcript_id == transcript:
-            gone.update(range(cut.words.first, cut.words.last + 1))
+            numbers = range(cut.words.first, cut.words.last + 1)
+            (fillers if cut.edge == "word" else meant).update(numbers)
             known.append(span)
         else:
             (known if cut.edge == "pause" else unknown).append(span)
@@ -97,14 +99,18 @@ def _left(
         while at < len(kept) and kept[at][1] <= middle:
             at += 1
         there = at < len(kept) and kept[at][0] <= middle
-        found.append(there and number not in gone)
-    return found
+        found.append(there and number not in meant and number not in fillers)
+    return found, fillers - meant
 
 
 def _beside_marks(
-    found: list[tuple[int, int, str]], left: list[bool]
+    found: list[tuple[int, int, str]], left: list[bool], fillers: set[int]
 ) -> list[tuple[int, int, str]]:
-    marks = [place for place, (first, _last, _text) in enumerate(found) if not left[first]]
+    marks = [
+        place
+        for place, (first, last, _text) in enumerate(found)
+        if not left[first] and not fillers.issuperset(range(first, last + 1))
+    ]
     near = {place + step for place in marks for step in range(-BESIDE, BESIDE + 1)}
     return [line for place, line in enumerate(found) if place in near]
 
@@ -113,13 +119,13 @@ def read(project: Project, files: Files, arguments: Read) -> dict:
     recording = only(project.recordings, arguments.recording, "recording")
     transcript, known = spoken(project, recording, files)
     words = known.words
-    left = [True] * len(words)
+    left, fillers = [True] * len(words), set()
     if arguments.film or arguments.joins:
         sheet = only(project.sheets, arguments.sheet, "sheet")
-        left = _left(project, sheet, recording, transcript, words)
+        left, fillers = _left(project, sheet, recording, transcript, words)
     whole = lines(words, left)
     page, size, following = [], 0, None
-    for first, last, text in _beside_marks(whole, left) if arguments.joins else whole:
+    for first, last, text in _beside_marks(whole, left, fillers) if arguments.joins else whole:
         if last < arguments.first:
             continue
         if page and size + len(text) > arguments.characters:
