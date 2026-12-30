@@ -9,6 +9,12 @@
 </head>
 <body>
 <aside class="words" aria-labelledby="words-hook">
+  <div class="which">
+    <button id="which" popovertarget="shorts"></button>
+    <button id="previous" data-hint="previous"><svg viewBox="0 0 14 14"><path d="M10 1L3 7l7 6z"/></svg></button>
+    <button id="following" data-hint="following"><svg viewBox="0 0 14 14"><path d="M4 1l7 6-7 6z"/></svg></button>
+  </div>
+  <nav id="shorts" popover></nav>
   <h2 id="words-hook" data-label="hook"></h2>
   <p class="hook" id="hook"></p>
   <h2 data-label="captions"></h2>
@@ -51,7 +57,6 @@
     <label><span data-label="side"></span><input type="range" name="side" min="20" max="300"><output></output></label>
   </section>
 </aside>
-<nav id="shorts"></nav>
 <script type="module" src="/editor.js"></script>
 </body>
 </html>

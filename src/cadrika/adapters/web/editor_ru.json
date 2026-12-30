@@ -1,7 +1,8 @@
 {
  "language": "ru",
  "title": "Ролики",
- "words": "Слова",
+ "previous": "Предыдущий ролик",
+ "following": "Следующий ролик",
  "hook": "Заголовок",
  "captions": "Субтитры",
  "retouch": "Ретушь",

@@ -203,33 +203,48 @@ const clock = (frame) => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 };
 
+function titled(button, short) {
+  const cover = document.createElement("img"), told_ = document.createElement("span");
+  const name = document.createElement("b"), small = document.createElement("small");
+  cover.alt = "";
+  cover.className = "cover";
+  told_.className = "name";
+  if (covers.has(short.sheet)) cover.src = covers.get(short.sheet);
+  name.textContent = short.hook.join(" ").replaceAll("*", "");
+  small.textContent = `${Math.round(short.seconds)} ${label.seconds}`;
+  if (short.approved) {
+    const yes = document.createElement("i");
+    yes.textContent = label.approved;
+    small.append(yes);
+  }
+  told_.append(name, small);
+  button.replaceChildren(cover, told_);
+  return button;
+}
+
 function list() {
+  const place = shorts.findIndex((short) => short.sheet === now?.sheet);
+  $("previous").disabled = place < 1;
+  $("following").disabled = place < 0 || place === shorts.length - 1;
+  if (now) titled($("which"), now);
+  else $("which").textContent = label.empty;
+  // A list that is open is left alone: a button must not go away under a hand.
+  if ($("shorts").matches(":popover-open")) return;
   $("shorts").replaceChildren(...shorts.map((short) => {
-    const button = document.createElement("button"), name = document.createElement("b");
-    const small = document.createElement("small"), told_ = document.createElement("span");
-    const cover = document.createElement("img");
-    cover.alt = "";
-    if (covers.has(short.sheet)) cover.src = covers.get(short.sheet);
-    name.textContent = short.hook.join(" ").replaceAll("*", "");
-    small.textContent = `${Math.round(short.seconds)} ${label.seconds}`;
-    if (short.approved) {
-      const yes = document.createElement("i");
-      yes.textContent = label.approved;
-      small.append(yes);
-    }
-    told_.append(name, small);
-    button.append(cover, told_);
-    button.classList.toggle("on", short.sheet === now?.sheet);
-    button.ariaCurrent = short.sheet === now?.sheet;
-    button.onclick = () => open(short.sheet);
+    const button = titled(document.createElement("button"), short);
+    button.classList.toggle("on", short === now);
+    button.ariaCurrent = short === now;
+    button.onclick = () => { $("shorts").hidePopover(); open(short.sheet); };
     return button;
   }));
-  if (!shorts.length) {
-    const empty = document.createElement("p");
-    empty.textContent = label.empty;
-    $("shorts").append(empty);
-  }
 }
+
+const beside = (step) => () => {
+  const other = shorts[shorts.findIndex((short) => short.sheet === now?.sheet) + step];
+  if (other) open(other.sheet);
+};
+$("previous").onclick = beside(-1);
+$("following").onclick = beside(1);
 
 // A small frame of each short, one after another: the first look at a place takes a while.
 const covers = new Map();
@@ -424,6 +439,7 @@ label = await (await ask("/labels")).json();
 document.documentElement.lang = label.language ?? "en";
 for (const place of document.querySelectorAll("[data-label]")) place.textContent = label[place.dataset.label];
 for (const place of document.querySelectorAll("[data-hint]")) place.title = label[place.dataset.hint];
+$("shorts").ariaLabel = label.title;
 $("play").innerHTML = PLAY;
 $("play").ariaLabel = label.play;
 time.ariaLabel = label.title;

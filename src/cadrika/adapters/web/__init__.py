@@ -33,7 +33,8 @@ FILES = resources.files("cadrika.adapters.web")
 ENGLISH = {
     "language": "en",
     "title": "Shorts",
-    "words": "Words",
+    "previous": "The short before",
+    "following": "The next short",
     "hook": "Title",
     "captions": "Captions",
     "retouch": "Retouch",
