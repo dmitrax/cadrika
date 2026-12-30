@@ -53,6 +53,18 @@ MENU = {
     "chapters.text": ("sheet", False),
     "review.frames": ("src_in src_out changes_over sheet", False),
     "review.page": ("language sheet", False),
+    "review.faces": ("sheet", False),
+    "review.shorts": ("sheets language", False),
+    "faces.install": ("source", False),
+    "shorts.add": ("transcript! shorts! sheet", True),
+    "shorts.write": ("shorts!", True),
+    "shorts.style": (
+        "sheets accent color hook_font hook_size hook_letters captions_font captions_size "
+        "captions_letters shade top bottom side",
+        True,
+    ),
+    "shorts.approve": ("seen!", True),
+    "captions.text": ("sheet", False),
     "speech.install": ("source", False),
     "speech.transcribe": ("media", True),
     "sheet.approve": ("seen! sheet", True),

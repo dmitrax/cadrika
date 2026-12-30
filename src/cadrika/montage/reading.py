@@ -8,10 +8,10 @@ means another word.
 from pydantic import Field
 
 from cadrika.core import time
-from cadrika.core.cuts import on_sheet
+from cadrika.core.captions import left_of
 from cadrika.core.errors import CadrikaError
-from cadrika.core.model import Project, Recording, Sheet
-from cadrika.core.sheets import only, without
+from cadrika.core.model import Project, Recording
+from cadrika.core.sheets import only
 from cadrika.core.tools import Arguments, Files, Module, Tool
 from cadrika.core.words import Word, Words
 from cadrika.montage.pauses import only_media, words_of
@@ -71,38 +71,6 @@ def lines(words: list[Word], left: list[bool]) -> list[tuple[int, int, str]]:
     return found
 
 
-def _left(
-    project: Project, sheet: Sheet, recording: Recording, transcript: str, words: list[Word]
-) -> tuple[list[bool], set[int]]:
-    """Whether each word is on the sheet, and the numbers of those cut as fillers only.
-
-    The time of a word may be off by more than its length, so it is the last thing asked: a cut
-    pause took no word at all, and a cut made by words took exactly those.
-    """
-    known, unknown, meant, fillers = [], [], set(), set()
-    for cut in project.cuts.values():
-        if (cut.sheet_id, cut.recording_id, cut.kind, cut.state) != (
-            *(sheet.id, recording.id, "cut_all", "applied"),
-        ):
-            continue
-        span = (cut.src_in, cut.src_out)
-        if cut.words and cut.words.transcript_id == transcript:
-            numbers = range(cut.words.first, cut.words.last + 1)
-            (fillers if cut.edge == "word" else meant).update(numbers)
-            known.append(span)
-        else:
-            (known if cut.edge == "pause" else unknown).append(span)
-    kept = without(on_sheet(project, sheet).get(recording.id, []) + known, unknown)
-    found, at = [], 0
-    for number, word in enumerate(words):
-        middle = (word.src_in + word.src_out) // 2
-        while at < len(kept) and kept[at][1] <= middle:
-            at += 1
-        there = at < len(kept) and kept[at][0] <= middle
-        found.append(there and number not in meant and number not in fillers)
-    return found, fillers - meant
-
-
 def _beside_marks(
     found: list[tuple[int, int, str]], left: list[bool], fillers: set[int]
 ) -> list[tuple[int, int, str]]:
@@ -122,7 +90,7 @@ def read(project: Project, files: Files, arguments: Read) -> dict:
     left, fillers = [True] * len(words), set()
     if arguments.film or arguments.joins:
         sheet = only(project.sheets, arguments.sheet, "sheet")
-        left, fillers = _left(project, sheet, recording, transcript, words)
+        left, fillers = left_of(project, sheet, recording.id, transcript, words)
     whole = lines(words, left)
     page, size, following = [], 0, None
     for first, last, text in _beside_marks(whole, left, fillers) if arguments.joins else whole:

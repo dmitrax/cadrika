@@ -13,7 +13,7 @@ from cadrika.core.errors import CadrikaError
 from cadrika.core.model import Project, WordRange, recording_length
 from cadrika.core.sheets import only
 from cadrika.core.tools import Arguments, JobContext, Module, Tool
-from cadrika.core.words import Word
+from cadrika.core.words import Word, bare
 from cadrika.montage import pauses
 from cadrika.montage.fillers import BESIDE
 from cadrika.montage.pauses import WINDOW, Voice
@@ -44,11 +44,6 @@ class Propose(Arguments):
     """may be left out when there is only one"""
     sheet: str | None = None
     """may be left out when there is only one"""
-
-
-def bare(text: str) -> str:
-    """Letters and digits in one case: marks and dashes are often quoted otherwise."""
-    return "".join(letter for letter in text.casefold() if letter.isalnum())
 
 
 def find(words: list[Word], asked: Said) -> tuple[int, int] | str:

@@ -560,7 +560,7 @@ def test_another_old_copy_is_not_overwritten(folder, next_version):
 
 
 @pytest.mark.parametrize("version", [1, 2])
-def test_an_older_project_becomes_version_3(tmp_path, version):
+def test_an_older_project_becomes_version_4(tmp_path, version):
     """The real steps, on the frozen files and with an edit on top."""
     folder = ProjectFolder(tmp_path / "project")
     folder.path.mkdir()
@@ -570,7 +570,7 @@ def test_an_older_project_becomes_version_3(tmp_path, version):
     assert folder.file.read_bytes() == old, "reading writes nothing"
     folder.commit(rename("new"), Call("test"))
     raw = json.loads(folder.file.read_bytes())
-    assert (raw["schema_version"], raw["chapters"]) == (3, {})
+    assert (raw["schema_version"], raw["chapters"]) == (4, {})
     assert {cut["doubt"] for cut in raw["cuts"].values()} == {""}
     assert len(raw["masks"]) == len(raw["scenes"]) == version - 1
     assert (folder.path / f"project.pre-v{version}.json").read_bytes() == old

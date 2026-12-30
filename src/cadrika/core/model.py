@@ -1,4 +1,4 @@
-"""The project: one file every render is derived from. This is schema version 3.
+"""The project: one file every render is derived from. This is schema version 4.
 
 Names say whose time a number is: `src_*` are ticks of a recording, `out_*` are frames of a
 sheet. Ranges are half-open. A field that is not described here is an error, not a surprise
@@ -15,7 +15,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from cadrika.core import time
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def new_id(kind: str) -> str:
@@ -286,6 +286,50 @@ class Chapter(Entity):
     title: Text
 
 
+class Letters(Entity):
+    """How a line is written: a font kept in the project, by its sum, and its size in pixels."""
+
+    font: Art
+    size: Positive
+    upper: bool = False
+
+
+class Style(Entity):
+    """How the words of a short look. `top`, `bottom` and `side` are what is left empty: the
+    buttons of the applications lie there. `shade` darkens the picture under the captions, in
+    percent."""
+
+    hook: Letters
+    captions: Letters
+    color: Color = "#ffffff"
+    accent: Color = "#ffd21f"
+    shade: Annotated[int, Field(ge=0, le=100)] = 75
+    top: Whole = 206
+    bottom: Whole = 320
+    side: Whole = 110
+
+
+class Screen(Entity):
+    """What is written while the words `first` to `last` are heard. *Stars* are around what is
+    in the other colour; an empty text shows nothing."""
+
+    first: Whole
+    last: Whole
+    text: str
+
+
+class Short(Entity):
+    """A sheet that is an upright film: a hook over it all and captions under the speech."""
+
+    id: Text
+    sheet_id: Text
+    transcript_id: Text
+    reason: Text
+    hook: Annotated[list[Text], Field(min_length=1, max_length=4)]
+    style: Style
+    screens: list[Screen] = Field(default_factory=list)
+
+
 class Transcript(Entity):
     """The words are in a file of their own, which never changes."""
 
@@ -336,7 +380,7 @@ class Approval(Entity):
     id: Text
     subject_id: Text
     decision: Literal["approved", "rejected"]
-    method: Literal["v1", "v2", "v3"] = "v3"
+    method: Literal["v1", "v2", "v3", "v4"] = "v3"
     sha256: Sha256
     by: Author
     channel: Text
@@ -348,7 +392,7 @@ class Approval(Entity):
 
 
 class Project(Entity):
-    schema_version: Literal[3] = SCHEMA_VERSION
+    schema_version: Literal[4] = SCHEMA_VERSION
     id: Text
     name: Text
     revision: Whole = 0
@@ -362,6 +406,7 @@ class Project(Entity):
     scenes: dict[str, Scene] = Field(default_factory=dict)
     chapters: dict[str, Chapter] = Field(default_factory=dict)
     transcripts: dict[str, Transcript] = Field(default_factory=dict)
+    shorts: dict[str, Short] = Field(default_factory=dict)
     participants: dict[str, Participant] = Field(default_factory=dict)
     comments: dict[str, Comment] = Field(default_factory=dict)
     approvals: dict[str, Approval] = Field(default_factory=dict)
@@ -370,7 +415,7 @@ class Project(Entity):
 # What an undo brings back, and what it leaves alone.
 EDITED = (
     *("media", "recordings", "sheets", "clips", "cuts", "protected", "transcripts"),
-    *("masks", "scenes", "chapters", "participants"),
+    *("masks", "scenes", "chapters", "participants", "shorts"),
 )
 SAID = ("comments", "approvals")
 SECTIONS = EDITED + SAID

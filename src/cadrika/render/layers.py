@@ -227,7 +227,9 @@ def _scene(layers: Layers, canvas: Canvas, rate: Rate, fit: str, source: str) ->
     part = scene.behind
     crop = f"crop={part.width}:{part.height}:{part.x}:{part.y}," if part else ""
     if scene.background == "blurred":
-        back = f"{crop}scale=160:90,boxblur=6:2,scale={width}:{height}:flags=bicubic,setsar=1"
+        # Of the shape of the film, or an upright one is blurred into stripes.
+        small = "scale=90:160,boxblur=5:2" if height > width else "scale=160:90,boxblur=6:2"
+        back = f"{crop}{small},scale={width}:{height}:flags=bicubic,setsar=1"
     else:
         back = f"{crop}{fit}"
     alpha = "1" if scene.background == "color" else f"{scene.dim / 100:g}"

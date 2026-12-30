@@ -168,6 +168,26 @@ def sample() -> model.Project:
                 "engine": "synthetic 1",
             }
         ],
+        "shorts": [
+            {
+                **{"id": "short_1", "sheet_id": "sheet_short", "transcript_id": "text_1"},
+                "reason": "a thought that stands alone",
+                "hook": ["They paid,", "*we did not*"],
+                "style": {
+                    "hook": {"font": {"path": "fonts/one.ttf", "sha256": SUM}, "size": 88},
+                    "captions": {
+                        **{"font": {"path": "fonts/two.ttf", "sha256": SUM}, "size": 138},
+                        "upper": True,
+                    },
+                    **{"color": "#fefefe", "accent": "#3fe0d0", "shade": 60},
+                    **{"top": 200, "bottom": 330, "side": 100},
+                },
+                "screens": [
+                    {"first": 2, "last": 4, "text": "for *every* lunch"},
+                    {"first": 5, "last": 5, "text": ""},
+                ],
+            }
+        ],
         "participants": [
             {"id": "person_1", "name": "Speaker one", "caption": "host", "state": "confirmed"},
             {"id": "person_2", "name": "Speaker two"},
@@ -213,7 +233,7 @@ def sample() -> model.Project:
     }
     return model.Project.model_validate(
         {
-            "schema_version": 3,
+            "schema_version": 4,
             "id": "project_sample",
             "name": "sample",
             "revision": 7,

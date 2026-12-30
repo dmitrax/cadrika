@@ -1,7 +1,8 @@
-"""The speech models: named by the commit they were published in, checked by their sums.
+"""The models: named by the commit they were published in, checked by their sums.
 
 GigaAM v4 e2e and Silero VAD, both under MIT, in the ONNX form of istupakov. Full precision
 only: a quantized export was seen to give text on one processor and nonsense on another.
+YuNet finds faces: MIT too, from the collection of OpenCV.
 """
 
 import os
@@ -74,8 +75,24 @@ FILES = (
 )
 
 
+FACES = (
+    File(
+        ".",
+        "https://media.githubusercontent.com/media/opencv/opencv_zoo/"
+        "48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/"
+        "face_detection_yunet_2023mar.onnx",
+        232_589,
+        "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+    ),
+)
+
+
 def _folder() -> Path:
     return paths.data_dir() / "speech" / NAME
+
+
+def _faces() -> Path:
+    return paths.data_dir() / "faces" / "yunet-2023mar"
 
 
 def find() -> Path:
@@ -85,18 +102,31 @@ def find() -> Path:
     return _folder()
 
 
+def find_faces() -> Path:
+    if not _faces().is_dir():
+        raise CadrikaError("model_missing", "the model of faces is not here", hint="faces.install")
+    return _faces() / FACES[0].url.rpartition("/")[2]
+
+
 def install(source: Path | None = None) -> Path:
-    target = _folder()
+    return _install(_folder(), FILES, "speech.install", source)
+
+
+def install_faces(source: Path | None = None) -> Path:
+    return _install(_faces(), FACES, "faces.install", source)
+
+
+def _install(target: Path, files: tuple[File, ...], tool: str, source: Path | None) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".new-", dir=target.parent) as temporary:
         ready = Path(temporary) / "ready"
-        for file in FILES:
+        for file in files:
             place = ready / file.folder / file.url.rpartition("/")[2]
             place.parent.mkdir(parents=True, exist_ok=True)
             if source is not None:
                 shutil.copyfile(download.find_copy(source, file.url, file.size, file.sha256), place)
             else:
-                hint = "install from a folder with the files: speech.install --source DIR"
+                hint = f"install from a folder with the files: {tool} --source DIR"
                 download.fetch(file.url, place, CLIENT, hint)
             download.require_sum(place, file.url, file.sha256)
         if target.exists():

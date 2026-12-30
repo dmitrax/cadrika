@@ -61,6 +61,11 @@ class Approve(Arguments):
     """may be left out when there is only one"""
 
 
+class ApproveShorts(Arguments):
+    seen: list[str] = Field(min_length=1)
+    """the shorts and what was seen of them, as sheet:code, from the page of review.shorts"""
+
+
 class Undo(Arguments):
     named: str | None = None
     """take back this batch, even from under later edits when they do not touch it"""
@@ -80,6 +85,20 @@ def _approve(folder: ProjectFolder, call: Call, asked: Approve) -> dict:
     def edit(project: Project) -> dict:
         sheet = only(project.sheets, asked.sheet, "sheet")
         return approvals.approve(project, sheet, asked.seen, by, call.channel, at)
+
+    return folder.commit(edit, call)
+
+
+def _approve_shorts(folder: ProjectFolder, call: Call, asked: ApproveShorts) -> dict:
+    by = Author(kind=call.author["kind"], name=call.author["name"])
+    at = datetime.now(UTC).isoformat(timespec="milliseconds")
+
+    def edit(project: Project) -> dict:
+        for item in asked.seen:
+            name, _, code = item.partition(":")
+            sheet = only(project.sheets, name, "sheet")
+            approvals.approve(project, sheet, code, by, call.channel, at)
+        return {"approved": [item.partition(":")[0] for item in asked.seen]}
 
     return folder.commit(edit, call)
 
@@ -207,6 +226,11 @@ class Service:
                 Tool(
                     *("sheet.approve", "A person says yes to the sheet as it is", "folder"),
                     *(Approve, _approve),
+                    changes=True,
+                ),
+                Tool(
+                    *("shorts.approve", "A person says yes to several shorts at once", "folder"),
+                    *(ApproveShorts, _approve_shorts),
                     changes=True,
                 ),
                 Tool(

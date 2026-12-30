@@ -87,6 +87,18 @@ class Staged(SampleRepo):
             self.assertIn(f"guard: {name}: not code", done.stderr)
             self.assertIn(f"guard: {name}:1: Cyrillic", done.stderr)
 
+    def test_a_listed_font_opens_no_door_for_another(self):
+        place = self.repo / "src/cadrika/core/fonts"
+        place.mkdir(parents=True)
+        for name in ("Unbounded-Bold.ttf", "Unbounded-Black.ttf"):
+            (place / name).write_bytes(b"\0\1\0\0 letters")
+        self.git("add", "-A")
+        done = self.python(GUARD, "--staged")
+        self.expect(done, 1)
+        self.assertNotIn("Unbounded-Bold.ttf", done.stderr)
+        self.assertIn("fonts/Unbounded-Black.ttf: not code", done.stderr)
+        self.assertIn("fonts/Unbounded-Black.ttf: binary data", done.stderr)
+
     def test_binary_under_a_code_name(self):
         self.staged("src/a.py", b"\0\1", 1, "binary data")
 

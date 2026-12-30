@@ -15,6 +15,11 @@ from cadrika.core.errors import CadrikaError
 from cadrika.core.model import Entity, Positive, Project, Text, Transcript, Whole
 
 
+def bare(text: str) -> str:
+    """Letters and digits in one case: marks and dashes are often quoted otherwise."""
+    return "".join(letter for letter in text.casefold() if letter.isalnum())
+
+
 class Word(Entity):
     text: Text
     src_in: Whole

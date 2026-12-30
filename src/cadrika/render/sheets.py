@@ -27,6 +27,7 @@ from cadrika.ffmpeg.streams import inspect, require_equal, verify
 from cadrika.platform.files import replacing, write_atomic
 from cadrika.render import cache, segments, sound
 from cadrika.render.layers import arrange
+from cadrika.render.lettering import page
 from cadrika.render.segments import DRAFT, FINAL, Look, Segment
 
 Sources = Callable[[Media, Path, Monitor], Source]
@@ -39,12 +40,15 @@ LIGHT = ("-c:v", "libx264", "-preset", "slow", "-tune", "animation", "-crf", "30
 
 
 def smaller(canvas: Canvas, height: int) -> Canvas:
-    """The same shape no higher than this, never enlarged. Sides are even: the colours of a
-    film are kept for two pixels at a time."""
-    if canvas.height <= height:
+    """The same shape with the shorter side no longer than this, never enlarged. Sides are even:
+    the colours of a film are kept for two pixels at a time."""
+    short = min(canvas.width, canvas.height)
+    if short <= height:
         return canvas
-    width = 2 * time.half_up(Fraction(canvas.width * height, 2 * canvas.height))
-    return Canvas(width=width, height=height)
+    longer = 2 * time.half_up(Fraction(max(canvas.width, canvas.height) * height, 2 * short))
+    if canvas.height > canvas.width:
+        return Canvas(width=height, height=longer)
+    return Canvas(width=longer, height=height)
 
 
 def plan(
@@ -59,6 +63,7 @@ def plan(
     found: dict[str, Source] = {}
     canvas = smaller(sheet.canvas, height) if height else sheet.canvas
     planned, start = [], 0
+    written = page(project, sheet, context.folder)
     for clip, over in arrange(project, sheet, context.folder):
         media_id = project.recordings[clip.recording_id].members[0].media_id
         if media_id not in found:
@@ -66,7 +71,8 @@ def plan(
         video = project.media[media_id].video
         size = video.width, video.height
         source = found[media_id]
-        planned.append(Segment(source, clip, start, sheet.rate, canvas, look, over, size))
+        said = written.segment(start, clip.out_frames) if written else None
+        planned.append(Segment(source, clip, start, sheet.rate, canvas, look, over, size, said))
         start += clip.out_frames
     return planned
 
@@ -217,7 +223,7 @@ class Final(Arguments):
     sheet: str | None = None
     """may be left out when there is only one"""
     height: int = Field(1080, ge=2, multiple_of=2)
-    """of the film, when the sheet is higher; it is never enlarged"""
+    """of the film, when the sheet is higher; it is never enlarged. Of an upright one, the width"""
 
 
 def _told(planned: list[Segment], entries: list[cache.Entry], target: Path) -> dict:
@@ -287,7 +293,9 @@ def module(sources: Sources) -> Module:
             )
         film = finals[-1]
         held = inspect(film)
-        high = held.signature["video.height"]
+        wide, high = held.signature["video.width"], held.signature["video.height"]
+        upright = high > wide
+        scale = "scale=1080:-2" if upright else "scale=-2:1080"
         target = film.with_name(film.name.replace("-final.", "-light."))
         monitor = replace(
             Monitor.of(context), progress=lambda frames: context.progress(frames, held.frames)
@@ -297,7 +305,7 @@ def module(sources: Sources) -> Module:
                 [
                     *("-i", film, "-map", "0:v:0", "-map", "0:a:0"),
                     *(*LIGHT, "-flags", "+cgop", "-pix_fmt", "yuv420p"),
-                    *(["-vf", "scale=-2:1080:flags=lanczos"] if high > 1080 else []),
+                    *(["-vf", f"{scale}:flags=lanczos"] if min(wide, high) > 1080 else []),
                     *("-threads", str(max(1, (os.cpu_count() or 2) // 2))),
                     *("-fps_mode", "passthrough"),
                     *("-video_track_timescale", str(time.timescale(sheet.rate))),

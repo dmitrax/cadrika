@@ -101,6 +101,9 @@ def _references(project: Project):
     for chapter in project.chapters.values():
         yield chapter.id, "sheets", chapter.sheet_id
         yield chapter.id, "recordings", chapter.recording_id
+    for short in project.shorts.values():
+        yield short.id, "sheets", short.sheet_id
+        yield short.id, "transcripts", short.transcript_id
     for transcript in project.transcripts.values():
         yield transcript.id, "media", transcript.media_id
 
@@ -153,6 +156,16 @@ def _check_ranges(project: Project, report: Report) -> None:
     for chapter in project.chapters.values():
         if chapter.src_at >= lengths[chapter.recording_id]:
             note("past_end", chapter.id, "the chapter begins after its recording")
+    for sheet_id, count in Counter(item.sheet_id for item in project.shorts.values()).items():
+        if count > 1:
+            note("two_shorts", sheet_id, "a sheet is one short, not more")
+    for short in project.shorts.values():
+        reached = -1
+        for screen in short.screens:
+            if not reached < screen.first <= screen.last:
+                note("wrong_range", short.id, "the screens do not go by the words")
+                break
+            reached = screen.last
     for comment in project.comments.values():
         if comment.src_out is not None and comment.src_out <= comment.src_in:
             note("wrong_range", comment.id, "the range is empty")

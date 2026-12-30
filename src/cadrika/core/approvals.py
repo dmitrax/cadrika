@@ -10,14 +10,15 @@ import json
 
 from cadrika.core.chapters import of_sheet
 from cadrika.core.errors import CadrikaError
-from cadrika.core.model import Approval, Author, Project, Sheet, new_id
+from cadrika.core.model import Approval, Author, Project, Sheet, Short, new_id
 
 SHORT = 12
 
 
 def digest(project: Project, sheet: Sheet) -> str:
-    """The method `v3` of `Approval`: another way to count gets another name. What was said by
-    `v1` and `v2`, before there were scenes or chapters, is about another film."""
+    """The methods `v3` and, when there are words on the film, `v4` of `Approval`: another way to
+    count gets another name. What was said by `v1` and `v2`, before there were scenes or
+    chapters, is about another film."""
     shown = []
     for clip in (project.clips[name] for name in sheet.main):
         if clip.enabled:
@@ -36,15 +37,28 @@ def digest(project: Project, sheet: Sheet) -> str:
     canvas = [sheet.canvas.width, sheet.canvas.height] if sheet.canvas else None
     titles = [[item.recording_id, item.src_at, item.title] for item in of_sheet(project, sheet)]
     parts = [sheet.rate, canvas, shown, layers, titles]
+    if short := short_of(project, sheet):
+        parts += [
+            short.model_dump(mode="json", exclude={"id", "sheet_id", "transcript_id", "reason"}),
+            project.transcripts[short.transcript_id].sha256,
+        ]
     text = json.dumps(parts, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def short_of(project: Project, sheet: Sheet) -> Short | None:
+    return next((item for item in project.shorts.values() if item.sheet_id == sheet.id), None)
+
+
+def _method(project: Project, sheet: Sheet) -> str:
+    return "v4" if short_of(project, sheet) else "v3"
 
 
 def holds(project: Project, sheet: Sheet) -> Approval | None:
     """The last word about this sheet, when it was a yes to what the sheet is now."""
     said = [item for item in project.approvals.values() if item.subject_id == sheet.id]
     last = max(said, key=lambda item: (item.at, item.revision), default=None)
-    if last is None or (last.decision, last.method) != ("approved", "v3"):
+    if last is None or (last.decision, last.method) != ("approved", _method(project, sheet)):
         return None
     return last if last.sha256 == digest(project, sheet) else None
 
@@ -73,6 +87,7 @@ def approve(project: Project, sheet: Sheet, seen: str, by: Author, channel: str,
         id=new_id("yes"),
         subject_id=sheet.id,
         decision="approved",
+        method=_method(project, sheet),
         sha256=full,
         by=by,
         channel=channel,

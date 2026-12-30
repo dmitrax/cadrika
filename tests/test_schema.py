@@ -178,6 +178,14 @@ HUGE = 10**12
         (change("chapters.chapter_1.src_at", HUGE), "past_end"),
         (change("chapters.chapter_1.sheet_id", "nowhere"), "no_entity"),
         (change("approvals.approval_1.by", model.Author(**AGENT)), "not_a_person"),
+        (change("shorts.short_1.sheet_id", "nowhere"), "no_entity"),
+        (change("shorts.short_1.transcript_id", "nowhere"), "no_entity"),
+        (change("shorts.short_1.screens.1.first", 4), "wrong_range"),
+        (change("shorts.short_1.screens.0.last", 1), "wrong_range"),
+        (
+            change("shorts.x", lambda all_: all_["short_1"].model_copy(update={"id": "x"})),
+            "two_shorts",
+        ),
     ],
 )
 def test_a_wrong_project_is_refused(edit, code):

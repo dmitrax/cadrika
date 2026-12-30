@@ -36,6 +36,7 @@ CYRILLIC_DATA_FILES: frozenset[str] = frozenset(
     [
         "src/cadrika/montage/fillers_ru.txt",
         "src/cadrika/render/page_ru.json",
+        "src/cadrika/render/shorts_ru.json",
     ]
 )
 
@@ -70,8 +71,16 @@ LISTED_FILES: frozenset[str] = frozenset(
         "tests/data/project_v3.json",
         # Words a speaker fills a pause with, one on a line.
         "src/cadrika/montage/fillers_ru.txt",
-        # Labels of the page a person approves a film by.
+        # The same for version 4.
+        "tests/data/project_v4.json",
+        # Labels of the pages a person approves films by.
         "src/cadrika/render/page_ru.json",
+        "src/cadrika/render/shorts_ru.json",
+        # The letters of hooks and captions, under the SIL Open Font License.
+        "src/cadrika/core/fonts/Unbounded-Bold.ttf",
+        "src/cadrika/core/fonts/Unbounded-OFL.txt",
+        "src/cadrika/core/fonts/SofiaSansExtraCondensed-Black.ttf",
+        "src/cadrika/core/fonts/SofiaSans-OFL.txt",
     ]
 )
 

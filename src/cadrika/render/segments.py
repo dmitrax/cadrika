@@ -1,6 +1,7 @@
 """A clip becomes a segment: one filter graph, one ffmpeg, one file with the picture alone."""
 
 import functools
+import shutil
 import tempfile
 from dataclasses import dataclass
 from fractions import Fraction
@@ -16,6 +17,7 @@ from cadrika.ffmpeg.streams import Contents, verify
 from cadrika.platform.tools import Tools, checked_tools
 from cadrika.render import cache, layers
 from cadrika.render.layers import Layers
+from cadrika.render.lettering import FILTER, Lettering
 
 # Raised when the same arguments begin to mean another picture or sound.
 VERSION = 2
@@ -46,6 +48,7 @@ class Segment:
     look: Look = DRAFT
     layers: Layers | None = None
     size: tuple[int, int] = (0, 0)
+    lettering: Lettering | None = None
 
     @property
     def samples(self) -> int:
@@ -56,6 +59,14 @@ class Segment:
 
 
 def graph(segment: Segment) -> str:
+    made = _graph(segment)
+    if segment.lettering is None:
+        return made
+    # Over everything else, on frames that are numbered from the beginning of the segment.
+    return f"{made.removesuffix('[v]\n')}{FILTER}[v]\n"
+
+
+def _graph(segment: Segment) -> str:
     scale = time.timescale(segment.rate)
     step = scale * segment.rate[1] // segment.rate[0]
     width, height = segment.canvas.width, segment.canvas.height
@@ -118,8 +129,12 @@ def key(segment: Segment) -> str:
     tools = checked_tools()
     scene = segment.layers.scene if segment.layers else None
     art = f"ART {scene.art.sha256}" if scene and scene.art else None
+    # Only where there are any: what was rendered before keeps its key.
+    written = segment.lettering
+    more = {"letters": [written.text, [item[1] for item in written.fonts]]} if written else {}
     return cache.key_of(
         {
+            **more,
             "version": VERSION,
             "source": segment.source.identity,
             "inputs": inputs(segment, "VIDEO", art),
@@ -136,7 +151,10 @@ def render(segment: Segment, target: Path, monitor: Monitor = SILENT) -> Content
     # Always a file, on every system: a command line has a limit on its length.
     text = target.with_suffix(".graph")
     text.write_text(graph(segment), encoding="utf-8", newline="\n")
+    beside = target.with_suffix(".letters") if segment.lettering else None
     try:
+        if beside:
+            segment.lettering.lay(beside)
         ffmpeg(
             [
                 # Not in the key: they change the load of the machine and not one byte.
@@ -147,6 +165,7 @@ def render(segment: Segment, target: Path, monitor: Monitor = SILENT) -> Content
                 target,
             ],
             monitor=monitor,
+            folder=beside,
         )
         return verify(target, segment.clip.out_frames, None)
     except CadrikaError as error:
@@ -154,3 +173,5 @@ def render(segment: Segment, target: Path, monitor: Monitor = SILENT) -> Content
         raise
     finally:
         text.unlink()
+        if beside:
+            shutil.rmtree(beside, ignore_errors=True)
