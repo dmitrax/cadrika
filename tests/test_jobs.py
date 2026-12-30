@@ -83,6 +83,7 @@ def test_jobs_wait_for_a_worker(cadrika, films, tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(films().parent)
     answer = cadrika("media.add", path=films().name, wait=False)
     assert answer["state"] == "queued"
+    assert "--wait" in answer["hint"] and "cadrika worker" in answer["hint"]
     assert cadrika("project.show")["media"] == []
     # The worker lives elsewhere: a path is whole from the moment it is given.
     monkeypatch.chdir(tmp_path)

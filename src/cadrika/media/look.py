@@ -19,7 +19,7 @@ WIDEST = 1568
 
 class Look(Arguments):
     at: list[Clock] = Field(min_length=1, max_length=12)
-    """times in the recording"""
+    """times in the recording, no more than 12 at once"""
     recording: str | None = None
     """may be left out when there is only one"""
 

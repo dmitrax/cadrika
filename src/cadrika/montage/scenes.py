@@ -42,7 +42,8 @@ class Add(Arguments):
     background: Literal["picture", "blurred", "color"] = "picture"
     """the whole picture, the same blurred, or one colour"""
     behind: list[Place] = Field(default_factory=list, max_length=1)
-    """the part of the picture the background is made of, when it is not all of it"""
+    """a list of one {x, y, width, height}: the part of the picture the background is made of,
+    when it is not all of it"""
     color: str = Field("#1a1a1a", pattern=r"^#[0-9a-f]{6}$")
     """of the background, or of what lies over it"""
     dim: int = Field(60, ge=0, le=100)

@@ -125,6 +125,9 @@ def main(service: Service, argv: list[str]) -> int:
             # The answer comes when all is done: how far it is can be asked by this name.
             print(f"{answer['job']} is running", file=sys.stderr, flush=True)
             answer = service.finish(answer["job"])
+        elif tool["is_job"]:
+            # Nothing is done yet, and `ok` alone would be read as if it were.
+            answer = {**answer, "hint": "waits for `cadrika worker`; with --wait it is done now"}
         answer = {"ok": True, **answer}
     except KeyboardInterrupt:
         answer = {"ok": False, "error": CadrikaError("cancelled", "stopped by hand").as_dict()}
