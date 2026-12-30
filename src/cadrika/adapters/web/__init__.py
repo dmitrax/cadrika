@@ -55,7 +55,7 @@ ENGLISH = {
     "before_hint": "Hold to see it as it was when you opened the editor",
     "seconds": "s",
     "approved": "approved",
-    "other_color": "Another colour",
+    "other_color": "Own colour",
     "building": "Building the film: {}%",
     "waiting": "The film is built in a moment",
     "old_film": "This is the film before the last change",

@@ -4,8 +4,14 @@
 const $ = (id) => document.getElementById(id);
 const film = $("film"), picture = $("frame"), time = $("time"), told = $("told");
 const COLORS = {
-  color: ["#ffffff", "#f3ead8", "#cfe6ff"],
-  accent: ["#ffd21f", "#3fe0d0", "#ff8f7a"],
+  color: [
+    "#ffffff", "#f3ead8", "#ffe9a8", "#ffd9cc", "#ffd3e6", "#e2d6ff",
+    "#cfe6ff", "#c9f5ee", "#d5f5cf", "#c9ced3", "#5b6168", "#101214",
+  ],
+  accent: [
+    "#ffd21f", "#d6b06a", "#ff9d2e", "#ff8f7a", "#ff4d4d", "#ff5fa8",
+    "#b58cff", "#5aa9ff", "#3fe0d0", "#4fd97b", "#c8f03c", "#ffffff",
+  ],
 };
 const PLAY = '<svg viewBox="0 0 14 14"><path d="M2 1l11 6-11 6z"/></svg>';
 const PAUSE = '<svg viewBox="0 0 14 14"><path d="M2 1h4v12H2zM8 1h4v12H8z"/></svg>';
@@ -171,9 +177,11 @@ document.querySelectorAll(".colors").forEach((row) => {
     now.look[name] = saved;
   };
   other.onchange = () => pick(other.value);
-  other.dataset.other = "";
-  place.append(other);
-  row.append(place);
+  const own = document.createElement("label"), name_ = document.createElement("span");
+  name_.dataset.label = "other_color";
+  own.className = "own";
+  own.append(other, name_);
+  row.append(place, own);
 });
 
 // --- what is on the page ------------------------------------------------------------------------
@@ -198,11 +206,19 @@ const clock = (frame) => {
 function list() {
   $("shorts").replaceChildren(...shorts.map((short) => {
     const button = document.createElement("button"), name = document.createElement("b");
-    const small = document.createElement("small");
+    const small = document.createElement("small"), told_ = document.createElement("span");
+    const cover = document.createElement("img");
+    cover.alt = "";
+    if (covers.has(short.sheet)) cover.src = covers.get(short.sheet);
     name.textContent = short.hook.join(" ").replaceAll("*", "");
-    small.textContent = `${Math.round(short.seconds)} ${label.seconds}`
-      + (short.approved ? `, ${label.approved}` : "");
-    button.append(name, small);
+    small.textContent = `${Math.round(short.seconds)} ${label.seconds}`;
+    if (short.approved) {
+      const yes = document.createElement("i");
+      yes.textContent = label.approved;
+      small.append(yes);
+    }
+    told_.append(name, small);
+    button.append(cover, told_);
     button.classList.toggle("on", short.sheet === now?.sheet);
     button.ariaCurrent = short.sheet === now?.sheet;
     button.onclick = () => open(short.sheet);
@@ -212,6 +228,20 @@ function list() {
     const empty = document.createElement("p");
     empty.textContent = label.empty;
     $("shorts").append(empty);
+  }
+}
+
+// A small frame of each short, one after another: the first look at a place takes a while.
+const covers = new Map();
+async function cover() {
+  for (const { sheet, screens } of [...shorts]) {
+    const start = screens.find((screen) => screen.from !== null);
+    const at_ = start ? Math.floor((start.from + start.to) / 2) : 0;
+    try {
+      const made = await ask("/frame", { sheet, at: at_, small: true });
+      covers.set(sheet, URL.createObjectURL(await made.blob()));
+      list();
+    } catch { /* The name of the short is enough. */ }
   }
 }
 
@@ -394,9 +424,9 @@ label = await (await ask("/labels")).json();
 document.documentElement.lang = label.language ?? "en";
 for (const place of document.querySelectorAll("[data-label]")) place.textContent = label[place.dataset.label];
 for (const place of document.querySelectorAll("[data-hint]")) place.title = label[place.dataset.hint];
-for (const place of document.querySelectorAll("[data-other]")) place.title = label.other_color;
 $("play").innerHTML = PLAY;
 $("play").ariaLabel = label.play;
 time.ariaLabel = label.title;
 await refresh();
+cover();
 setInterval(refresh, 1500);

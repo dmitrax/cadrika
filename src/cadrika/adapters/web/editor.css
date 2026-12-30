@@ -6,7 +6,7 @@
     --bg: #1d1e1f; --surface: #262728; --sunken: #18191a; --line: #3a3b3d;
     --ink: #ecedee; --muted: #a6a9ac;
     --accent: #8fb8d8; --primary: #8fb8d8; --primary-top: #a3c6e0; --on-primary: #10202c;
-    --selected: rgb(143 184 216 / 0.14); --focus: #cfe3f2; --danger: #f0a094;
+    --selected: rgb(143 184 216 / 0.14); --focus: #cfe3f2; --danger: #f0a094; --good: #9fd8b0;
     --font: system-ui, sans-serif; --radius: 8px;
   }
 }
@@ -22,7 +22,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-h2 { font-size: 15px; line-height: 20px; font-weight: 600; margin: 0 0 10px; }
+h2 { font-size: 15px; line-height: 20px; font-weight: 600; margin: 0 0 10px; color: var(--accent); }
 button {
   font: 600 14px/1 var(--font); color: var(--ink); background: transparent;
   border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; cursor: pointer;
@@ -35,7 +35,7 @@ button:active, button.on {
 input[type="range"] { width: 100%; margin: 0; accent-color: var(--primary); cursor: pointer; }
 output { font-variant-numeric: tabular-nums; text-align: right; }
 
-aside { scrollbar-width: thin; scrollbar-color: var(--line) transparent; background: var(--surface); overflow: auto; padding: 16px; min-width: 0; }
+aside { scrollbar-width: thin; scrollbar-color: var(--line) transparent; background: var(--bg); overflow: auto; padding: 14px; min-width: 0; }
 
 .hook {
   margin: 0 0 22px; padding: 12px; font-weight: 600; white-space: pre-line;
@@ -49,8 +49,11 @@ aside { scrollbar-width: thin; scrollbar-color: var(--line) transparent; backgro
 }
 #screens time { color: var(--muted); font-variant-numeric: tabular-nums; }
 #screens button:hover { background: var(--selected); }
-#screens button.on { background: var(--sunken); border-color: var(--accent); color: var(--ink); }
-#screens button.on time { color: var(--ink); }
+#screens button.on, #screens button:active {
+  background: linear-gradient(180deg, var(--primary-top), var(--primary)); color: var(--on-primary);
+}
+#screens button.on :is(time, em) { color: var(--on-primary); }
+#screens button.on em { text-decoration: underline; text-underline-offset: 3px; }
 
 /* Around the picture there is no colour at all: one beside it would change how it is seen. */
 main {
@@ -63,7 +66,10 @@ main {
   border-radius: 4px; background: #000;
 }
 .play { display: grid; grid-template-columns: 44px 1fr 96px; gap: 12px; align-items: center; width: 100%; max-width: 520px; }
-.play button { padding: 10px 0; }
+.play button {
+  padding: 10px 0; border-color: var(--primary); color: var(--on-primary);
+  background: linear-gradient(180deg, var(--primary-top), var(--primary));
+}
 .play svg { display: block; margin: auto; width: 14px; height: 14px; fill: currentColor; }
 .play output { color: #b4b4b4; }
 .under { display: flex; gap: 14px; align-items: center; width: 100%; max-width: 520px; min-height: 40px; }
@@ -72,14 +78,22 @@ main {
 #told { margin: 0; color: #b4b4b4; }
 #told.wrong { color: var(--danger); }
 
-.looks section { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
-.looks section:last-child { border: 0; margin: 0; }
+.looks section {
+  padding: 14px 14px 10px; margin-bottom: 12px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.looks section:last-child { margin: 0; }
+.looks output { color: var(--accent); font-weight: 600; }
 .looks label, .colors {
   display: grid; grid-template-columns: 104px 1fr 40px; gap: 12px; align-items: center; min-height: 34px;
 }
 #people label { grid-template-columns: 104px 1fr 40px; margin-bottom: 8px; }
 #people canvas { width: 104px; border-radius: 4px; display: block; background: var(--sunken); }
-.colors > div { grid-column: 2 / -1; display: flex; gap: 10px; align-items: center; }
+.colors { align-items: start; padding: 8px 0; }
+.colors > div { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(auto-fill, 26px); gap: 10px 12px; max-width: 230px; }
+.looks .own { grid-column: 2 / -1; display: flex; gap: 10px; min-height: 0; margin-top: 4px; cursor: pointer; }
+.own span { color: var(--muted); }
+.own:hover span { color: var(--ink); }
 .colors button { width: 26px; height: 26px; padding: 0; border-radius: 50%; background: var(--dot); border-color: var(--line); }
 .colors button.on { background: var(--dot); outline: 2px solid var(--accent); outline-offset: 2px; }
 .colors input { width: 40px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
@@ -93,9 +107,13 @@ nav button {
   font: inherit; border-color: transparent;
 }
 nav button:hover { background: var(--selected); }
+nav button { display: flex; gap: 12px; align-items: center; }
 nav button.on { background: var(--sunken); border-color: var(--accent); color: var(--ink); }
+nav img { width: 36px; aspect-ratio: 9 / 16; border-radius: 4px; background: var(--sunken); flex: none; }
+nav img:not([src]) { visibility: hidden; }
+nav i { font-style: normal; color: var(--good); margin-left: 8px; }
 nav b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
-nav small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
+nav small { display: block; white-space: nowrap; margin-top: 2px; font-size: 13px; color: var(--muted); }
 nav p { margin: 8px 0; color: var(--muted); }
 
 @media (max-width: 1000px) {
