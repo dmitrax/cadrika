@@ -52,7 +52,7 @@ MENU = {
     "chapters.set": ("chapters! recording sheet", True),
     "chapters.text": ("sheet", False),
     "review.frames": ("src_in src_out changes_over sheet", False),
-    "review.page": ("sheet", False),
+    "review.page": ("language sheet", False),
     "speech.install": ("source", False),
     "speech.transcribe": ("media", True),
     "sheet.approve": ("seen! sheet", True),

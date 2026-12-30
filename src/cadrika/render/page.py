@@ -2,10 +2,13 @@
 out by its meaning, and the chapters. It shows and changes nothing."""
 
 import html
+import json
 import os
 import shlex
 from collections import Counter
+from importlib import resources
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote
 
 from cadrika.core import approvals, chapters, time
@@ -23,6 +26,16 @@ MOST = 10
 # Seconds played before a join, to hear how it is come to.
 RUN_UP = 3
 
+ENGLISH = {
+    "listen": "Listen to these joins",
+    "more": "Not shown: {}",
+    "meant": "Taken out by meaning",
+    "chapters": "Chapters",
+    "approve": "To approve, enter this in a terminal",
+    "pauses": "pauses taken out: {}",
+    "fillers": "fillers: {}",
+    "second": "s",
+}
 STYLE = """
 :root{color-scheme:light dark}
 body{font:16px/1.45 system-ui;margin:0 auto;max-width:1100px;padding:16px;
@@ -48,8 +61,17 @@ for(const button of document.querySelectorAll("button[data-at]"))
 
 
 class Page(Arguments):
+    language: Literal["en", "ru"] = "en"
+    """of the labels on the page"""
     sheet: str | None = None
     """may be left out when there is only one"""
+
+
+def labels(language: str) -> dict[str, str]:
+    if language == "en":
+        return ENGLISH
+    file = resources.files("cadrika.render").joinpath(f"page_{language}.json")
+    return json.loads(file.read_text("utf-8"))
 
 
 def _said(cut: Cut, known: dict[str, Words]) -> str:
@@ -90,7 +112,7 @@ def _rows(project: Project, sheet: Sheet, folder: Path) -> tuple[list[dict], lis
     return [row for row in rows if row["doubt"]], [row for row in rows if not row["doubt"]]
 
 
-def _summary(project: Project, sheet: Sheet) -> str:
+def _summary(project: Project, sheet: Sheet, label: dict[str, str]) -> str:
     """How long it was and is, and how much of it went without a word being meant."""
     used = {project.clips[name].recording_id for name in sheet.main}
     before = sum(recording_length(project, project.recordings[name]) for name in used)
@@ -103,7 +125,10 @@ def _summary(project: Project, sheet: Sheet) -> str:
         if (cut.sheet_id, cut.kind, cut.state) == (sheet.id, "cut_all", "applied")
     )
     was, now = (time.format_clock(ticks).split(".")[0] for ticks in (before, after))
-    return f"{was} \u2192 {now} \u00b7 pauses {edges['pause']} \u00b7 fillers {edges['word']}"
+    pauses, fillers = (
+        label[name].format(edges[edge]) for name, edge in (("pauses", "pause"), ("fillers", "word"))
+    )
+    return f"{was} \u2192 {now} \u00b7 {pauses} \u00b7 {fillers}"
 
 
 def _button(ticks: int, run_up: int = 0) -> str:
@@ -111,12 +136,12 @@ def _button(ticks: int, run_up: int = 0) -> str:
     return f'<button data-at="{ticks / time.TICKS - run_up:.3f}">{clock}</button>'
 
 
-def _cuts(title: str, rows: list[dict], note: str = "") -> str:
+def _cuts(title: str, rows: list[dict], second: str, note: str = "") -> str:
     if not rows:
         return ""
     lines = []
     for row in rows:
-        why = " \u00b7 ".join(filter(None, (row["reason"], row["doubt"], f"{row['seconds']} s")))
+        why = f"{row['reason']} \u00b7 {row['seconds']} {second}"
         lines.append(
             f"<li>{_button(row['at'], RUN_UP)}<span>{html.escape(row['said'])} "
             f"<small>{html.escape(why)}</small></span></li>"
@@ -124,14 +149,14 @@ def _cuts(title: str, rows: list[dict], note: str = "") -> str:
     return f"<h2>{title}</h2>{note}<ul>\n{chr(10).join(lines)}\n</ul>"
 
 
-def _titles(shown: list[dict]) -> str:
+def _titles(title: str, shown: list[dict]) -> str:
     if not shown:
         return ""
     lines = [
         f"<li>{_button(time.parse_clock(item['film']))}<span>{html.escape(item['title'])}</span>"
         for item in shown
     ]
-    return f"<h2>Chapters</h2><ol>\n{chr(10).join(lines)}\n</ol>"
+    return f"<h2>{title}</h2><ol>\n{chr(10).join(lines)}\n</ol>"
 
 
 def write(context: JobContext, arguments: Page) -> dict:
@@ -144,6 +169,7 @@ def write(context: JobContext, arguments: Page) -> dict:
             "no_draft", "there is no draft of the sheet as it is now", hint="render.start"
         )
     code = full[: approvals.SHORT]
+    label = labels(arguments.language)
     doubtful, meant = _rows(project, sheet, context.folder)
     shown = chapters.told(project, sheet)
     where = shlex.quote(str(context.folder.resolve()))
@@ -156,19 +182,20 @@ def write(context: JobContext, arguments: Page) -> dict:
     body = "\n".join(
         [
             f'<video src="{film}" controls preload="metadata"></video>',
-            f"<p>{html.escape(_summary(project, sheet))}</p>",
+            f"<p>{html.escape(_summary(project, sheet, label))}</p>",
             _cuts(
-                "Listen to these joins",
+                label["listen"],
                 doubtful[:MOST],
-                f"<p>{more} more are not shown.</p>" if more > 0 else "",
+                label["second"],
+                f"<p>{label['more'].format(more)}</p>" if more > 0 else "",
             ),
-            _cuts("Taken out by meaning", meant),
-            _titles(shown),
-            f"<h2>To approve</h2><code>{html.escape(line)}</code>",
+            _cuts(label["meant"], meant, label["second"]),
+            _titles(label["chapters"], shown),
+            f"<h2>{label['approve']}</h2><code>{html.escape(line)}</code>",
         ]
     )
     text = (
-        '<!doctype html><meta charset="utf-8">'
+        f'<!doctype html><html lang="{arguments.language}"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width">'
         f"<title>{html.escape(project.name)}</title><style>{STYLE}</style>\n"
         f"{body}\n<script>{SCRIPT}</script>\n"

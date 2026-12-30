@@ -71,6 +71,22 @@ class Staged(SampleRepo):
             with self.subTest(name):
                 self.assertIn(f"guard: {name}: not code", done.stderr)
 
+    def test_labels_of_one_language_let_no_other_text_in(self):
+        listed = "src/cadrika/render/page_ru.json"
+        self.write(listed, f'{{"a": "{CYRILLIC}"}}\n')
+        self.git("add", "-A")
+        self.expect(self.python(GUARD, "--staged"), 0)
+        neighbours = ("src/cadrika/render/film_ru.json", "src/cadrika/page_ru.json")
+        for name in neighbours:
+            self.write(name, f'{{"a": "{CYRILLIC}"}}\n')
+        self.git("add", "-A")
+        done = self.python(GUARD, "--staged")
+        self.expect(done, 1)
+        self.assertNotIn(f"guard: {listed}:", done.stderr)
+        for name in neighbours:
+            self.assertIn(f"guard: {name}: not code", done.stderr)
+            self.assertIn(f"guard: {name}:1: Cyrillic", done.stderr)
+
     def test_binary_under_a_code_name(self):
         self.staged("src/a.py", b"\0\1", 1, "binary data")
 

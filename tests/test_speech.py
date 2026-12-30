@@ -19,6 +19,7 @@ from cadrika.core.errors import CadrikaError
 from cadrika.core.words import Word, Words
 from cadrika.montage import fillers, pauses, phrases, reading
 from cadrika.platform import models
+from cadrika.render import page
 from cadrika.speech import edges, gigaam, transcribe
 from cadrika.store.folder import ProjectFolder
 
@@ -325,18 +326,33 @@ def test_the_page_to_approve_by(quote, tmp_path, capsys):
     answer = one("review.page")
     assert answer["seen"] == draft["seen"]
     assert (answer["doubtful"], answer["meant"], answer["chapters"]) == (1, 1, 1)
-    page = Path(answer["page"])
-    text = page.read_text(encoding="utf-8")
+    file = Path(answer["page"])
+    text = file.read_text(encoding="utf-8")
     film = text.split('src="')[1].split('"')[0]
-    assert (page.parent / film).resolve() == Path(draft["file"]).resolve()
+    assert (file.parent / film).resolve() == Path(draft["file"]).resolve()
     assert "One &amp; &lt;two&gt;" in text and "five Six" in text
-    assert "no silence before" in text and answer["seen"] in text
+    assert "Listen to these joins" in text and answer["seen"] in text
+    # What the machine thinks of a join is for an agent, not for whoever listens.
+    assert "no silence before" not in text
+    russian = Path(one("review.page", language="ru")["page"]).read_text(encoding="utf-8")
+    assert '<html lang="ru">' in russian and "One &amp; &lt;two&gt;" in russian
+    for name in ("listen", "meant", "chapters", "approve"):
+        assert page.labels("ru")[name] in russian and page.ENGLISH[name] not in russian
     # The line on the page is the one that works.
     words = shlex.split(answer["to_approve"])[1:]
     assert cli.main(app.build(), words) == 0
     capsys.readouterr()
     one("sheet.cut", src_in=0, src_out=1, reason="later")
     assert one("review.page")["error"]["code"] == "no_draft"
+
+
+def test_every_label_has_its_translation():
+    russian = page.labels("ru")
+    assert page.labels("en") == page.ENGLISH
+    assert list(russian) == list(page.ENGLISH)
+    for name, label in page.ENGLISH.items():
+        assert russian[name].count("{}") == label.count("{}")
+        assert not russian[name].isascii()
 
 
 def test_a_wrong_quotation_is_refused(quote):

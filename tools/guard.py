@@ -35,6 +35,7 @@ from pathlib import Path, PurePosixPath
 CYRILLIC_DATA_FILES: frozenset[str] = frozenset(
     [
         "src/cadrika/montage/fillers_ru.txt",
+        "src/cadrika/render/page_ru.json",
     ]
 )
 
@@ -69,6 +70,8 @@ LISTED_FILES: frozenset[str] = frozenset(
         "tests/data/project_v3.json",
         # Words a speaker fills a pause with, one on a line.
         "src/cadrika/montage/fillers_ru.txt",
+        # Labels of the page a person approves a film by.
+        "src/cadrika/render/page_ru.json",
     ]
 )
 
