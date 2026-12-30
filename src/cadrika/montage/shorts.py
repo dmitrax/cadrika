@@ -37,6 +37,11 @@ from cadrika.platform.files import write_atomic
 
 CANVAS = Canvas(width=1080, height=1920)
 HOOK, CAPTIONS = ("Unbounded-Bold.ttf", 88), ("SofiaSansExtraCondensed-Black.ttf", 138)
+# After the last word a short goes on in silence for so long, and stops so much before the next
+# voice, in windows: cut at the very end of a word, it sounds as if it were cut inside it.
+BREATH, SPARE = 60, 8
+# How many words are told of what comes after a short.
+THEN = 12
 # Shorter is not a thought, longer is not watched to the end.
 SHORTEST, LONGEST = 15, 90
 
@@ -222,6 +227,37 @@ def _take(project: Project, film: Sheet, recording: Recording, name: str, spans)
     return made
 
 
+def _settle(project: Project, sheet: Sheet, silent: list[tuple[int, int]]) -> str:
+    """Let the last clip end in the silence after the last word, and say when there is none.
+
+    The film has that pause cut short, so the end is taken from the recording."""
+    frame = time.frame_ticks(sheet.rate)
+    clip = project.clips[sheet.main[-1]]
+    end = clip.src_in + clip.out_frames * frame
+    for first, last in silent:
+        start, stop = first * pauses.WINDOW, last * pauses.WINDOW
+        if start - frame <= end <= stop + frame:
+            wanted = min(start + BREATH * pauses.WINDOW, stop - SPARE * pauses.WINDOW)
+            clip.out_frames = max(1, (max(wanted, start) - clip.src_in) // frame)
+            end = clip.src_in + clip.out_frames * frame
+            for cut in project.cuts.values():
+                here = (cut.sheet_id, cut.recording_id, cut.state) == (
+                    *(sheet.id, clip.recording_id, "applied"),
+                )
+                # The pause that was cut here is heard again: this cut is no more.
+                if here and clip.src_in <= cut.src_in < end:
+                    cut.state = "restored"
+            return ""
+    return "it ends while somebody is speaking"
+
+
+def _after(project: Project, sheet: Sheet, words: list[Word]) -> str:
+    """What is said next in the recording, to see whether the thought was over."""
+    clip = project.clips[sheet.main[-1]]
+    end = clip.src_in + clip.out_frames * time.frame_ticks(sheet.rate)
+    return " ".join([word.text for word in words if word.src_in >= end][:THEN])
+
+
 def _divide(
     project: Project, sheet: Sheet, words: list[Word], transcript: str, style: Style, face
 ) -> list[Screen]:
@@ -300,6 +336,7 @@ def module(voice: Voice) -> Module:
             for item in arguments.shorts:
                 spans = [_span(words, piece, silent) for piece in item.pieces]
                 sheet = _take(project, project.sheets[film.id], recording, item.name, spans)
+                loose = _settle(project, sheet, silent)
                 short = Short(
                     id=new_id("short"),
                     sheet_id=sheet.id,
@@ -312,13 +349,16 @@ def module(voice: Voice) -> Module:
                 project.shorts[short.id] = short
                 made.append(short)
                 length = _seconds(project, sheet)
-                doubt = "; ".join(filter(None, (span[2] for span in spans)))
+                unended = "the last sentence is not over" if captions.unfinished(short) else ""
+                doubts = [*(span[2] for span in spans), loose, unended]
+                doubt = "; ".join(filter(None, doubts))
                 told.append(
                     {
                         "sheet": sheet.id,
                         "name": item.name,
                         "seconds": length,
                         "screens": len(short.screens),
+                        "then": _after(project, sheet, words),
                         **({"doubt": doubt} if doubt else {}),
                         **({} if SHORTEST <= length <= LONGEST else {"unusual": "its length"}),
                     }
@@ -329,12 +369,29 @@ def module(voice: Voice) -> Module:
         return context.commit(edit)
 
     def write(context: JobContext, arguments: Write) -> dict:
+        project = context.project()
+        film = _short(project, only(project.sheets, arguments.shorts[0].sheet, "sheet"))
+        media = project.media[project.transcripts[film.transcript_id].media_id]
+        levels = pauses.loudness(voice(media, context))
+        silent = pauses.silences(levels, pauses.measured_levels(levels, None)["quieter_than"])
+
         def edit(project: Project) -> dict:
-            changed = []
+            changed, loose = [], []
             for item in arguments.shorts:
                 sheet = only(project.sheets, item.sheet, "sheet")
                 short = _short(project, sheet)
                 words = _words(project, short, context.folder)
+                left, _fillers = left_of(
+                    project,
+                    sheet,
+                    project.clips[sheet.main[0]].recording_id,
+                    short.transcript_id,
+                    words,
+                )
+                # What was cut out since is not written any more.
+                short.screens = [
+                    screen for screen in short.screens if any(left[screen.first : screen.last + 1])
+                ]
                 if item.hook is not None:
                     short.hook = item.hook
                 if item.reason is not None:
@@ -348,10 +405,17 @@ def module(voice: Voice) -> Module:
                     )
                 if any(screen.last >= len(words) for screen in short.screens):
                     raise CadrikaError("bad_arguments", f"there are {len(words)} words")
+                # The end may have been cut since, or a sentence taken away from it.
+                doubt = _settle(project, sheet, silent)
+                if captions.unfinished(short):
+                    doubt = "the last sentence is not over"
+                if doubt:
+                    then = _after(project, sheet, words)
+                    loose.append({"sheet": sheet.id, "doubt": doubt, "then": then})
                 captions.timed(project, sheet, words)
                 changed.append(short)
             _refuse(project, changed, context.folder)
-            return {"written": len(changed)}
+            return {"written": len(changed), **({"loose": loose} if loose else {})}
 
         return context.commit(edit)
 
@@ -452,4 +516,5 @@ def read(project: Project, files: Files, arguments: Read) -> dict:
         # As it is drawn; how wide a line may be is told in letters of a usual width.
         "letters_in_a_line": _letters(short, files.path, sheet.canvas),
         "screens": lines,
+        "then": _after(project, sheet, words),
     }

@@ -27,6 +27,7 @@ ENGLISH = {
     "take": "take it",
     "second": "s",
     "face": "Look here: {}",
+    "end": "Listen to the end: is the thought over?",
     "approve": "To approve what is ticked, enter this in a terminal",
     "none": "Nothing is ticked.",
     "copy": "Copy",
@@ -113,6 +114,8 @@ def module(sources: Sources) -> Module:
             seen = f"{sheet.id}:{full[: approvals.SHORT]}"
             where = ", ".join(item["film"].split(".")[0] for item in on_faces)
             wrong = f'<p class="face">{label["face"].format(where)}</p>' if where else ""
+            if captions.unfinished(short):
+                wrong += f'<p class="face">{label["end"]}</p>'
             cards.append(
                 f'<article><video src="{film}" controls preload="metadata"></video>'
                 f"<h2>{hook}</h2><p>{length} {label['second']} \u00b7 "

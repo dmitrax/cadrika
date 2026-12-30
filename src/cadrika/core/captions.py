@@ -195,6 +195,13 @@ def timed(project: Project, sheet: Sheet, words: list[Word]) -> list[Shown]:
     ]
 
 
+def unfinished(short: Short) -> bool:
+    """Whether what is written last goes on: a thought ends with a mark. It says nothing of the
+    sense, only a person or an agent that reads what comes next can."""
+    said = [plain(item.text).strip() for item in short.screens if plain(item.text).strip()]
+    return not said or not said[-1].rstrip("\"'\u00bb)").endswith(FULL)
+
+
 def room(canvas: Canvas, style: Style) -> int:
     return canvas.width - 2 * style.side
 

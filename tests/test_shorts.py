@@ -268,6 +268,40 @@ def test_a_moment_becomes_a_short(film, tmp_path):
     assert one("render.start", sheet=short.id)["ok"]
 
 
+def test_a_short_ends_in_silence_after_a_whole_sentence(film, tmp_path):
+    """The film keeps 0.18 s after a word. A short that stops there sounds cut in the word."""
+    one, add, file, sheet = film
+
+    def end(name):
+        project = ProjectFolder(tmp_path / "project").load()
+        clip = project.clips[project.sheets[name].main[-1]]
+        return clip.src_in / TICKS + clip.out_frames / 25
+
+    one("cuts.find_pauses", sheet=sheet, longer_than=300, keep_after=100, keep_before=100)
+    one("cuts.apply", sheet=sheet, seen=one("cuts.preview", sheet=sheet)["seen"])
+    # "One, two." ends at 2.0 and is silent to 2.5; the next voice is not let in.
+    made = add((0, 1, "One", "two"))["shorts"][0]
+    assert 2.35 <= end(made["sheet"]) <= 2.45 and made["then"].startswith("Mm-hmm. Three")
+    assert "doubt" not in made and made["seconds"] > 2.3
+    assert one("project.show")["warnings"] == []
+    # "five Six" has no mark at its end, and says so.
+    made = add((6, 7, "five", "six"))["shorts"][0]
+    assert "the last sentence is not over" in made["doubt"] and made["then"].startswith("Uh, oh")
+    screens = [{"first": 6, "last": 7, "text": "*Five, six.*"}]
+    changed = one("shorts.write", shorts=file([{"sheet": made["sheet"], "screens": screens}]))
+    assert "loose" not in changed
+    # Whatever is cut off the end, it goes to the silence again.
+    one("sheet.cut", sheet=made["sheet"], src_in=9.85, src_out=12, reason="x")
+    assert end(made["sheet"]) < 9.9
+    one("shorts.write", shorts=file([{"sheet": made["sheet"], "reason": "y"}]))
+    assert end(made["sheet"]) > 10.1
+    # A sentence cut off the end takes its captions with it.
+    whole = add((0, 1, "One", "two"), (10, 10, "seven", "seven"))["shorts"][0]["sheet"]
+    one("sheet.cut", sheet=whole, src_in=11.5, src_out=15.2, reason="x")
+    assert one("shorts.write", shorts=file([{"sheet": whole, "reason": "y"}]))["ok"]
+    assert len(one("captions.text", sheet=whole)["screens"]) == 1
+
+
 @pytest.mark.parametrize(
     ("piece", "problem"),
     [
