@@ -346,6 +346,7 @@
       "y": 360
      },
      "radius": 16,
+     "retouch": 40,
      "source": {
       "height": 540,
       "width": 960,

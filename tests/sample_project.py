@@ -148,6 +148,7 @@ def sample() -> model.Project:
                         "source": {"x": 0, "y": 180, "width": 960, "height": 540},
                         "place": {"x": 640, "y": 360, "width": 640, "height": 360},
                         "radius": 16,
+                        "retouch": 40,
                     }
                 ],
                 "art": {"path": "art/title.png", "sha256": SUM},

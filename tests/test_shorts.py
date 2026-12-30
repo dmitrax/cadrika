@@ -365,6 +365,7 @@ def test_every_label_has_its_translation():
 def test_a_film_without_words_is_what_it_was(monkeypatch):
     """Approvals and rendered segments from before there were shorts still hold."""
     project = sample()
+    project.scenes["scene_1"].windows[0].retouch = 0
     assert approvals.digest(project, project.sheets["sheet_main"]) == (
         "4482f7da06d999bb76d3f47c032ea03720b8b601f406e2c0c306c5e55b5878c9"
     )
@@ -428,6 +429,66 @@ def test_letters_on_a_face_and_a_face_in_two(film, monkeypatch, tmp_path):
     windows[0]["source"] |= {"x": 30, "width": 34}
     one("scene.add", sheet=short, src_in=0, windows=file(windows))
     assert there(20, 10, 44, 40) == {"a window cuts a face"}
+
+
+def test_skin_is_evened_out_for_one_person_only(cadrika, tmp_path, monkeypatch):
+    """Two halves of the same spotted skin: one is asked for, and there only where the face is."""
+    film = tmp_path / "skin.mp4"
+    video_lab.run(
+        [
+            *(*video_lab.FFMPEG, "-f", "lavfi"),
+            *("-i", "color=0xd8a080:s=640x360:r=25:d=2,noise=alls=14:allf=t"),
+            *("-f", "lavfi", "-i", "anullsrc=r=48000", "-t", "2", "-c:v", "libx264", "-qp", "8"),
+            *("-pix_fmt", "yuv420p", "-c:a", "aac", film),
+        ]
+    )
+    cadrika("project.create", name="two")
+    assert cadrika("media.add", path=film)["ok"]
+    cadrika("sheet.append")
+    halves = [{"x": x, "y": 0, "width": 320, "height": 360} for x in (0, 320)]
+    windows = tmp_path / "windows.json"
+    windows.write_text(json.dumps([{"source": half, "place": half} for half in halves]))
+    cadrika("scene.add", src_in=0, windows=windows)
+    monkeypatch.setattr(models, "find_faces", lambda: Path("nowhere"))
+    # A face in each half: from 100 to 220 across, from 80 to 240 down.
+    there = [(100, 80, 220, 240), (420, 80, 540, 240)]
+    monkeypatch.setattr(faces, "_finder", lambda _model: lambda _picture: there)
+
+    def spots(*box):
+        raw = video_lab.run(
+            [
+                *(*video_lab.FFMPEG, "-i", cadrika("render.start")["file"], "-frames:v", "1"),
+                *("-f", "rawvideo", "-pix_fmt", "gray", "-"),
+            ]
+        )
+        left, top, right, bottom = box
+        picture = np.frombuffer(raw, np.uint8).reshape(360, 640)
+        return picture[top:bottom, left:right].std()
+
+    face, other, corner = (440, 110, 520, 210), (120, 110, 200, 210), (580, 290, 636, 350)
+    before = [spots(*box) for box in (face, other, corner)]
+    assert cadrika("scene.retouch", window=3, strength=9)["error"]["code"] == "bad_arguments"
+    assert cadrika("scene.retouch", window=2, strength=80)["scenes"] == 1
+    after = [spots(*box) for box in (face, other, corner)]
+    assert after[0] < 0.7 * before[0]
+    assert after[1:] == pytest.approx(before[1:], rel=0.05)
+
+
+def test_a_face_that_is_not_seen_for_a_moment_is_where_it_was():
+    scene = sample().scenes["scene_1"].model_copy(deep=True)
+    whole = Box(x=0, y=0, width=1000, height=1000)
+    scene.windows = [Window(media_id="m", source=whole, place=whole, retouch=50)]
+    found = [
+        *(faces.Face(n * TICKS, (100 + 10 * n, 100, 200 + 10 * n, 200)) for n in range(4)),
+        faces.Face(TICKS, (600, 100, 700, 200)),
+    ]
+    [ovals] = faces.ovals(found, scene, 0, 4 * TICKS)
+    # One that moved is one, and somebody else beside is another.
+    assert len(ovals) == 2 and ovals[0][0] < 100 < 230 < ovals[0][2] < 600
+    assert faces.ovals(found, scene, 5 * TICKS, 6 * TICKS) != ((),)
+    assert faces.ovals(found, scene, 9 * TICKS, 10 * TICKS) == ((),)
+    scene.windows[0].retouch = 0
+    assert faces.ovals(found, scene, 0, 4 * TICKS) == ((),)
 
 
 def test_a_blurred_background_has_the_shape_of_the_film():

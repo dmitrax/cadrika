@@ -30,6 +30,8 @@ class Shown(Arguments):
     """where it stands, in pixels of the canvas"""
     radius: int = Field(0, ge=0)
     """of round corners"""
+    retouch: int = Field(0, ge=0, le=100)
+    """how much the skin of the faces in it is evened out, in percent"""
 
 
 class Add(Arguments):
@@ -38,7 +40,7 @@ class Add(Arguments):
     src_out: Clock | None = None
     """where it ends; without it, at the end of the recording"""
     windows: list[Shown] = Field(min_length=1, max_length=2)
-    """a list of {source, place, radius}, both boxes are {x, y, width, height}"""
+    """a list of {source, place, radius, retouch}, both boxes are {x, y, width, height}"""
     background: Literal["picture", "blurred", "color"] = "picture"
     """the whole picture, the same blurred, or one colour"""
     behind: list[Place] = Field(default_factory=list, max_length=1)
@@ -94,6 +96,7 @@ def add(context: JobContext, arguments: Add) -> dict:
                     source=Box(**window.source.model_dump()),
                     place=Box(**window.place.model_dump()),
                     radius=window.radius,
+                    retouch=window.retouch,
                 )
                 for window in arguments.windows
             ],

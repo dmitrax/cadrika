@@ -49,6 +49,7 @@ MENU = {
         True,
     ),
     "scene.remove": ("scene!", True),
+    "scene.retouch": ("window! strength! sheet", True),
     "chapters.set": ("chapters! recording sheet", True),
     "chapters.text": ("sheet", False),
     "review.frames": ("src_in src_out changes_over sheet", False),

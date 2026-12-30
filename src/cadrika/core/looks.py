@@ -109,6 +109,31 @@ def remove_scene(project: Project, arguments: RemoveScene) -> dict:
     return {"removed": arguments.scene}
 
 
+class Retouch(Arguments):
+    window: int = Field(ge=1, le=2)
+    """whose skin: the number of the window in the scenes, from one"""
+    strength: int = Field(ge=0, le=100)
+    """in percent; 0 takes it away"""
+    sheet: str | None = None
+    """may be left out when there is only one"""
+
+
+def retouch(project: Project, arguments: Retouch) -> dict:
+    """Of one person in all the scenes of a sheet, and never of everybody at once: the others
+    have not been asked."""
+    sheet: Sheet = only(project.sheets, arguments.sheet, "sheet")
+    chosen = [
+        scene.windows[arguments.window - 1]
+        for scene in project.scenes.values()
+        if scene.sheet_id == sheet.id and len(scene.windows) >= arguments.window
+    ]
+    if not chosen:
+        raise CadrikaError("no_window", "no scene of the sheet has such a window", hint="scene.add")
+    for window in chosen:
+        window.retouch = arguments.strength
+    return {"scenes": len(chosen)}
+
+
 MODULE = Module(
     "looks",
     (
@@ -118,6 +143,10 @@ MODULE = Module(
         ),
         Tool(
             *("mask.add", "Hide a part of the picture for a time", "write", AddMask, add_mask),
+            changes=True,
+        ),
+        Tool(
+            *("scene.retouch", "Even out the skin of one person", "write", Retouch, retouch),
             changes=True,
         ),
         Tool(*("mask.remove", "Show it again", "write", RemoveMask, remove_mask), changes=True),

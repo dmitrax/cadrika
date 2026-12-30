@@ -126,6 +126,45 @@ def look(
         context.progress(number + 1, len(sheet.main))
 
 
+def ovals(found: list[Face], scene: Scene, src_in: int, src_out: int) -> tuple:
+    """For each window, where its faces stay from one moment of the recording to another. A face
+    that is not seen for a moment is where it was: retouching that blinks is seen at once."""
+    result = []
+    for window in scene.windows:
+        source = _rect(window.source)
+        for near in (time.TICKS // OFTEN, 3 * time.TICKS):
+            here = [
+                face.box
+                for face in found
+                if src_in - near <= face.src_at < src_out + near
+                and source[0] <= (face.box[0] + face.box[2]) / 2 < source[2]
+                and source[1] <= (face.box[1] + face.box[3]) / 2 < source[3]
+            ]
+            if here:
+                break
+        joined: list[Rect] = []
+        for box in here if window.retouch else ():
+            # What touches is one face that moved.
+            touching = [other for other in joined if _shared(box, other) > 0]
+            joined = [other for other in joined if other not in touching]
+            both = [box, *touching]
+            joined.append(
+                (
+                    *(min(b[n] for b in both) for n in (0, 1)),
+                    *(max(b[n] for b in both) for n in (2, 3)),
+                )
+            )
+        result.append(tuple(sorted(_wider(box) for box in joined)))
+    return tuple(result)
+
+
+def _wider(box: Rect) -> tuple[int, int, int, int]:
+    """With the forehead and the ears, on a coarse grid: machines differ in the last digit."""
+    wide, high = box[2] - box[0], box[3] - box[1]
+    edges = box[0] - 0.14 * wide, box[1] - 0.16 * high, box[2] + 0.14 * wide, box[3] + 0.08 * high
+    return tuple(8 * round(edge / 8) for edge in edges)
+
+
 # --- where they are on the film -----------------------------------------------------------------
 
 

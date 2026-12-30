@@ -578,6 +578,9 @@ def test_an_older_project_becomes_version_4(tmp_path, version):
     before = json.loads(old)
     for cut in before["cuts"].values():
         cut["doubt"] = ""
+    for scene in before.get("scenes", {}).values():
+        for window in scene["windows"]:
+            window["retouch"] = 0
     after = json.loads(folder.file.read_bytes())
     for name in before.keys() - {"schema_version", "revision"}:
         assert after[name] == before[name], name

@@ -25,7 +25,7 @@ from cadrika.core.tools import Arguments, JobContext, Module, Source, Tool
 from cadrika.ffmpeg.run import Monitor, ffmpeg
 from cadrika.ffmpeg.streams import inspect, require_equal, verify
 from cadrika.platform.files import replacing, write_atomic
-from cadrika.render import cache, segments, sound
+from cadrika.render import cache, faces, segments, sound
 from cadrika.render.layers import arrange
 from cadrika.render.lettering import page
 from cadrika.render.segments import DRAFT, FINAL, Look, Segment
@@ -62,6 +62,10 @@ def plan(
     require_renderable(project, sheet)
     found: dict[str, Source] = {}
     canvas = smaller(sheet.canvas, height) if height else sheet.canvas
+    scenes = [item for item in project.scenes.values() if item.sheet_id == sheet.id]
+    seen = []
+    if any(window.retouch for scene in scenes for window in scene.windows):
+        seen = [face for found in faces.look(project, sheet, sources, context) for face in found]
     planned, start = [], 0
     written = page(project, sheet, context.folder)
     for clip, over in arrange(project, sheet, context.folder):
@@ -71,6 +75,9 @@ def plan(
         video = project.media[media_id].video
         size = video.width, video.height
         source = found[media_id]
+        if over and over.scene and any(window.retouch for window in over.scene.windows):
+            end = clip.src_in + clip.out_frames * time.frame_ticks(sheet.rate)
+            over = replace(over, faces=faces.ovals(seen, over.scene, clip.src_in, end))
         said = written.segment(start, clip.out_frames) if written else None
         planned.append(Segment(source, clip, start, sheet.rate, canvas, look, over, size, said))
         start += clip.out_frames

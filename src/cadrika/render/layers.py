@@ -23,6 +23,10 @@ SQUARES = 30
 COLOURS = ("color_range", "color_space", "color_primaries", "color_transfer")
 
 
+Oval = tuple[int, int, int, int]
+"""Left, top, right and bottom of what a face stays in for the whole segment."""
+
+
 @dataclass(frozen=True)
 class Layers:
     """One segment under the same masks and in the same scene from its first frame to its last.
@@ -36,6 +40,8 @@ class Layers:
     length: int = 0
     art: Path | None = None
     canvas: Canvas | None = None
+    faces: tuple[tuple[Oval, ...], ...] = ()
+    """of each window, where the skin is to be evened out, in pixels of the recording"""
 
     @property
     def fade(self) -> int:
@@ -217,6 +223,43 @@ def _rounded(width: int, height: int, radius: int) -> str:
     )
 
 
+def _retouched(
+    number: int, ovals: tuple[Oval, ...], source: Box, size: tuple[int, int], strength: int
+) -> list[str]:
+    """Skin made even: what is of the colour of skin, inside the ovals, and not at an edge.
+    Eyes, glasses, brows and hair have edges and stay sharp."""
+    wide, high = size
+    across, down = Fraction(wide, source.width), Fraction(high, source.height)
+    shapes = []
+    for left, top, right, bottom in ovals:
+        x, y = float((left + right) / 2 - source.x) * across, (top + bottom) / 2 - source.y
+        radii = float((right - left) * across / 2), float((bottom - top) * down / 2)
+        shapes.append(
+            f"clip((1.1-pow((X-{float(x):.0f})/{radii[0]:.0f}\\,2)"
+            f"-pow((Y-{float(y * down):.0f})/{radii[1]:.0f}\\,2))*5\\,0\\,1)"
+        )
+    inside = functools.reduce(lambda one, other: f"max({one}\\,{other})", shapes)
+    a, k = f"[e{number}", f"k{number}"
+    share = f"{strength / 100:g}"
+    return [
+        f"{a}]format=yuv444p,split=4{a}a]{a}b]{a}c]{a}d]",
+        f"{a}b]bilateral=sigmaS=10:sigmaR=0.1:planes=7{a}s]",
+        # How red and how little blue: skin of any lightness is on one side of both.
+        f"{a}c]extractplanes=u+v[{k}u][{k}v]",
+        f"[{k}u]lutyuv=y='255*clip((150-val)/10\\,0\\,1)'[{k}1]",
+        f"[{k}v]lutyuv=y='255*clip((val-134)/8\\,0\\,1)'[{k}2]",
+        f"{a}d]extractplanes=y,sobel,gblur=sigma=2,"
+        f"lutyuv=y='255*(1-clip((val-22)/30\\,0\\,1))'[{k}3]",
+        f"color=c=black:s={wide}x{high}:r=1:d=1,format=gray,trim=end_frame=1,"
+        f"geq=lum='255*{share}*{inside}'[{k}4]",
+        f"[{k}1][{k}2]blend=all_mode=multiply[{k}5]",
+        f"[{k}5][{k}3]blend=all_mode=multiply[{k}6]",
+        f"[{k}6][{k}4]blend=all_mode=multiply,gblur=sigma=4,split=3[{k}7][{k}8][{k}9]",
+        f"[{k}7][{k}8][{k}9]mergeplanes=0x001020:yuv444p[{k}m]",
+        f"{a}a]{a}s][{k}m]maskedmerge[r{number}]",
+    ]
+
+
 def _scene(layers: Layers, canvas: Canvas, rate: Rate, fit: str, source: str) -> list[str]:
     scene, width, height = layers.scene, canvas.width, canvas.height
     fading = layers.at < layers.fade or layers.at >= layers.length - layers.fade
@@ -245,6 +288,11 @@ def _scene(layers: Layers, canvas: Canvas, rate: Rate, fit: str, source: str) ->
             f"[w{number}]crop={box.width}:{box.height}:{box.x}:{box.y},"
             f"scale={wide}:{high}:flags=lanczos,setsar=1"
         )
+        ovals = layers.faces[number] if layers.faces else ()
+        if window.retouch and ovals:
+            lines.append(f"{shown}[e{number}]")
+            lines += _retouched(number, ovals, box, (wide, high), window.retouch)
+            shown = f"[r{number}]null"
         radius = time.half_up(Fraction(window.radius * canvas.height, layers.canvas.height))
         if radius:
             lines += [

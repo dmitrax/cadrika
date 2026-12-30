@@ -239,12 +239,14 @@ class Mask(Entity):
 
 
 class Window(Entity):
-    """A piece of a picture and where on the canvas it stands."""
+    """A piece of a picture and where on the canvas it stands. `retouch` is how much the skin of
+    the faces in it is evened out, in percent: a window is a person, and others stay as they are."""
 
     media_id: Text
     source: Box
     place: Box
     radius: Whole = 0
+    retouch: Annotated[int, Field(ge=0, le=100)] = 0
 
 
 class Art(Entity):

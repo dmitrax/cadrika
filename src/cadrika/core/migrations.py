@@ -23,8 +23,12 @@ def _chapters_and_doubts(raw: dict) -> dict:
 
 
 def _shorts(raw: dict) -> dict:
-    """Version 4 has upright films with words on them."""
-    return raw | {"shorts": {}}
+    """Version 4 has upright films with words on them, and evens out the skin in a window."""
+    scenes = {
+        name: scene | {"windows": [window | {"retouch": 0} for window in scene["windows"]]}
+        for name, scene in raw["scenes"].items()
+    }
+    return raw | {"shorts": {}, "scenes": scenes}
 
 
 # STEPS[0] turns version 1 into version 2.

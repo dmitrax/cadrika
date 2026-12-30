@@ -33,6 +33,10 @@ def digest(project: Project, sheet: Sheet) -> str:
         for item in (*project.masks.values(), *project.scenes.values())
         if item.recording_id in used and getattr(item, "sheet_id", sheet.id) == sheet.id
     ]
+    for window in (window for item in layers for window in item.get("windows", ())):
+        # Not there is what it was before there was any: an old yes still holds.
+        if not window["retouch"]:
+            del window["retouch"]
     layers.sort(key=lambda item: json.dumps(item, sort_keys=True))
     canvas = [sheet.canvas.width, sheet.canvas.height] if sheet.canvas else None
     titles = [[item.recording_id, item.src_at, item.title] for item in of_sheet(project, sheet)]
