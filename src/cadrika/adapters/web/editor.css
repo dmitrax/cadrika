@@ -116,7 +116,7 @@ nav {
 }
 nav button { border-color: transparent; }
 nav button:hover { background: var(--selected); }
-nav button.on { background: var(--sunken); border-color: var(--accent); }
+nav button.on { background: var(--sunken); border-color: var(--accent); color: var(--ink); }
 .cover { width: 32px; aspect-ratio: 9 / 16; border-radius: 4px; background: var(--sunken); flex: none; }
 .cover:not([src]) { visibility: hidden; }
 .name { min-width: 0; }
