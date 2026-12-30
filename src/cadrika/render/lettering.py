@@ -29,7 +29,7 @@ PlayResX: {width}
 PlayResY: {height}
 WrapStyle: 2
 ScaledBorderAndShadow: yes
-
+{matrix}
 [V4+ Styles]
 Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,\
 Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,\
@@ -115,7 +115,8 @@ class Page:
     faces: tuple[letters.Face, letters.Face]
     fonts: tuple[tuple[Path, str], ...]
 
-    def segment(self, start: int, frames: int) -> Lettering:
+    def segment(self, start: int, frames: int, matrix: str = "") -> Lettering:
+        """`matrix` is how the colours of the picture are written, as `layers.matrix` tells it."""
         style, end = self.short.style, _clock(frames + 1, self.rate)
         hook, below = (
             _style("Hook", self.faces[0], style.hook.size, style.color, f"8,0,0,{style.top}"),
@@ -136,7 +137,9 @@ class Page:
                 to = end if last == frames else _clock(last, self.rate)
                 text = _drawn(item.text, style.color, style.accent)
                 lines.append(f"Dialogue: 2,{_clock(first, self.rate)},{to},Said,,0,0,0,,{text}")
-        text = HEAD.format(**size, hook=hook, captions=below) + "\n".join(lines) + "\n"
+        # Without the line libass takes the old matrix, and there it is the right one.
+        told = "YCbCr Matrix: TV.709\n" if matrix == "bt709" else ""
+        text = HEAD.format(**size, matrix=told, hook=hook, captions=below) + "\n".join(lines) + "\n"
         return Lettering(text, self.fonts)
 
 

@@ -162,6 +162,11 @@ def colours(video: Path) -> str:
     return "setparams=" + ":".join(f"{name}={value}" for name, value in marks)
 
 
+def matrix(video: Path) -> str:
+    """Which numbers a colour becomes in this file."""
+    return colours(video).partition(":colorspace=")[2].partition(":")[0]
+
+
 # --- the graph ----------------------------------------------------------------------------------
 
 
@@ -200,7 +205,7 @@ def _masked(layers: Layers, size: tuple[int, int]) -> list[str]:
     return lines
 
 
-def _placed(place: Box, layers: Layers, canvas: Canvas) -> tuple[int, int, int, int]:
+def placed(place: Box, layers: Layers, canvas: Canvas) -> tuple[int, int, int, int]:
     """From the canvas of the sheet to that of this film, on even pixels."""
     across = Fraction(canvas.width, layers.canvas.width)
     down = Fraction(canvas.height, layers.canvas.height)
@@ -283,7 +288,7 @@ def _scene(layers: Layers, canvas: Canvas, rate: Rate, fit: str, source: str) ->
     ]
     for number, window in enumerate(scene.windows):
         box = window.source
-        x, y, wide, high = _placed(window.place, layers, canvas)
+        x, y, wide, high = placed(window.place, layers, canvas)
         shown = (
             f"[w{number}]crop={box.width}:{box.height}:{box.x}:{box.y},"
             f"scale={wide}:{high}:flags=lanczos,setsar=1"

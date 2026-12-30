@@ -26,7 +26,7 @@ from cadrika.ffmpeg.run import Monitor, ffmpeg
 from cadrika.ffmpeg.streams import inspect, require_equal, verify
 from cadrika.platform.files import replacing, write_atomic
 from cadrika.render import cache, faces, segments, sound
-from cadrika.render.layers import arrange
+from cadrika.render.layers import arrange, matrix
 from cadrika.render.lettering import page
 from cadrika.render.segments import DRAFT, FINAL, Look, Segment
 
@@ -78,7 +78,7 @@ def plan(
         if over and over.scene and any(window.retouch for window in over.scene.windows):
             end = clip.src_in + clip.out_frames * time.frame_ticks(sheet.rate)
             over = replace(over, faces=faces.ovals(seen, over.scene, clip.src_in, end))
-        said = written.segment(start, clip.out_frames) if written else None
+        said = written.segment(start, clip.out_frames, matrix(source.video)) if written else None
         planned.append(Segment(source, clip, start, sheet.rate, canvas, look, over, size, said))
         start += clip.out_frames
     return planned
@@ -260,6 +260,15 @@ def films(folder: Path, sheet: Sheet, wanted: str, kind: str) -> list[Path]:
         if told["sheet"] == wanted and film.exists() and film.stat().st_size == told["size"]:
             found.append((note.stat().st_mtime_ns, film))
     return [film for _when, film in sorted(found)]
+
+
+def newest(folder: Path, sheet: Sheet, kind: str) -> Path | None:
+    """The last film of the sheet, whatever the sheet was then."""
+    found = [
+        (note.stat().st_mtime_ns, note.with_suffix(".mp4"))
+        for note in (folder / "renders").glob(f"{sheet.id}-*-{kind}.json")
+    ]
+    return next((film for _when, film in sorted(found, reverse=True) if film.exists()), None)
 
 
 def module(sources: Sources) -> Module:
