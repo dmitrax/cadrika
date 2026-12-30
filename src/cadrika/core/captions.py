@@ -19,6 +19,10 @@ from cadrika.core.words import Word, bare
 
 # A screen stays until the next one, but not longer than this after its last word.
 AFTER = 8 * time.TICKS // 10
+# Less than this is a flash and not a line to read.
+LEAST = 55 * time.TICKS // 100
+# A line may come this much before its first word and still belong to it.
+EARLY = 20 * time.TICKS // 100
 # Silence that divides, a word that holds on to the next one, and the marks.
 PAUSE, SMALL = 35 * time.TICKS // 100, 3
 FULL, HALF = (".", "?", "!", "\u2026"), (",", ";", ":", "-", "\u2013", "\u2014")
@@ -127,7 +131,27 @@ def written(text: str, upper: bool) -> str:
     """As it is drawn. Capitals need no commas and full stops: the screens divide instead."""
     if not upper:
         return text
-    return re.sub(r"[.,;:](?=\*?(\s|$))", "", text).upper()
+    return re.sub(r"[.,;](?=\*?(\s|$))", "", text).upper()
+
+
+def unhurried(spans: list[tuple[int, int]], least: int, early: int) -> list[tuple[int, int]]:
+    """Give a screen that would only flash the time of its neighbours, as much as they do not
+    need: first by coming before it is heard, no more than `early`, then by staying longer."""
+    made = [list(span) for span in spans]
+    for number, here in enumerate(made):
+        need = least - (here[1] - here[0])
+        if need > 0 and number:
+            before = made[number - 1]
+            free = here[0] - before[1] + max(0, before[1] - before[0] - least)
+            here[0] -= min(need, free, early)
+            before[1] = min(before[1], here[0])
+            need = least - (here[1] - here[0])
+        if need > 0 and number + 1 < len(made):
+            after = made[number + 1]
+            free = after[0] - here[1] + max(0, after[1] - after[0] - least)
+            here[1] += min(need, free)
+            after[0] = max(after[0], here[1])
+    return [(first, last) for first, last in made]
 
 
 def timed(project: Project, sheet: Sheet, words: list[Word]) -> list[Shown]:
@@ -157,14 +181,18 @@ def timed(project: Project, sheet: Sheet, words: list[Word]) -> list[Shown]:
         return whole if film is None else min(whole, time.half_up(Fraction(film, frame)))
 
     starts = [at(words[item.first].src_in) for item in short.screens]
-    found = []
+    found: list[Shown] = []
     for number, screen in enumerate(short.screens):
         end = starts[number + 1] if number + 1 < len(starts) else whole
         end = min(end, at(words[screen.last].src_out) + AFTER // frame)
         if plain(screen.text).strip() and end > starts[number]:
             text = written(screen.text, short.style.captions.upper)
             found.append(Shown(number, starts[number], end, text))
-    return found
+    spans = unhurried([(item.first, item.last) for item in found], LEAST // frame, EARLY // frame)
+    return [
+        Shown(item.number, first, last, item.text)
+        for item, (first, last) in zip(found, spans, strict=True)
+    ]
 
 
 def room(canvas: Canvas, style: Style) -> int:

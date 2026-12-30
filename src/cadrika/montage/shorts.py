@@ -82,7 +82,8 @@ class Change(Arguments):
     sheet: str
     hook: list[str] | None = Field(None, min_length=1, max_length=4)
     screens: list[Written] | None = None
-    """all of them, every word of the short in one; an empty list divides the words again"""
+    """those that change; they take the place of the ones with the same words. Every word of the
+    short stays in one. An empty list divides all the words again"""
     reason: str | None = Field(None, min_length=1)
 
 
@@ -230,6 +231,16 @@ def _divide(
     return captions.divide(words, numbers, face, style, captions.room(sheet.canvas, style))
 
 
+def _placed(old: list[Screen], new: list[Written]) -> list[Screen]:
+    kept = [
+        screen
+        for screen in old
+        if not any(item.first <= screen.last and screen.first <= item.last for item in new)
+    ]
+    made = [Screen(**item.model_dump()) for item in new]
+    return sorted([*kept, *made], key=lambda screen: screen.first)
+
+
 def _refuse(project: Project, chosen: list[Short], folder: Path) -> None:
     wrong = [
         {"sheet": short.sheet_id, **item}
@@ -329,7 +340,7 @@ def module(voice: Voice) -> Module:
                 if item.reason is not None:
                     short.reason = item.reason
                 if item.screens:
-                    short.screens = [Screen(**screen.model_dump()) for screen in item.screens]
+                    short.screens = _placed(short.screens, item.screens)
                 elif item.screens is not None:
                     face = _face(context.folder, short.style.captions.font)
                     short.screens = _divide(
@@ -400,6 +411,19 @@ def _short(project: Project, sheet: Sheet) -> Short:
     return short
 
 
+def _letters(short: Short, folder: Path, canvas: Canvas) -> dict:
+    """About how many letters go in a line, by the mean width of those in use now."""
+    told = {}
+    for name, look, lines in (
+        ("hook", short.style.hook, short.hook),
+        ("captions", short.style.captions, [item.text for item in short.screens]),
+    ):
+        text = captions.plain(captions.written(" ".join(lines), look.upper))
+        width = _face(folder, look.font).width(text, look.size)
+        told[name] = int(captions.room(canvas, short.style) * len(text) / width) if width else 0
+    return told
+
+
 def _words(project: Project, short: Short, folder: Path) -> list[Word]:
     return load(folder, project.transcripts[short.transcript_id]).words
 
@@ -409,7 +433,7 @@ def read(project: Project, files: Files, arguments: Read) -> dict:
     sheet = only(project.sheets, arguments.sheet, "sheet")
     short = _short(project, sheet)
     words = _words(project, short, files.path)
-    starts = {item.number: item.first for item in captions.timed(project, sheet, words)}
+    shown = {item.number: item for item in captions.timed(project, sheet, words)}
     recording_id = project.clips[sheet.main[0]].recording_id
     left, _fillers = left_of(project, sheet, recording_id, short.transcript_id, words)
     rate, lines = sheet.rate, []
@@ -417,13 +441,15 @@ def read(project: Project, files: Files, arguments: Read) -> dict:
         numbers = (n for n in range(screen.first, screen.last + 1) if left[n])
         heard = " ".join(words[n].text for n in numbers)
         text = captions.plain(screen.text)
-        at = starts.get(number)
-        clock = "        " if at is None else f"{at * rate[1] / rate[0]:7.2f}s"
+        item = shown.get(number)
+        clock = f"{item.first * rate[1] / rate[0]:7.2f}s" if item else "        "
         beside = "" if bare(text) == bare(heard) else f"   (heard: {heard})"
-        lines.append(f"{screen.first}-{screen.last}  {clock}  {screen.text}{beside}")
+        lines.append(f"{screen.first}-{screen.last}  {clock}  {item.text if item else ''}{beside}")
     return {
         "revision": project.revision,
         "hook": short.hook,
         "seconds": _seconds(project, sheet),
+        # As it is drawn; how wide a line may be is told in letters of a usual width.
+        "letters_in_a_line": _letters(short, files.path, sheet.canvas),
         "screens": lines,
     }

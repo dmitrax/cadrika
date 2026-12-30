@@ -12,17 +12,27 @@ from cadrika.core.model import Canvas, Clip, Cut, Project, Sheet, new_id, record
 from cadrika.core.tools import Arguments, Clock, Module, Tool
 
 
+def _named(entities: dict) -> list[dict]:
+    names = ((key, getattr(item, "name", None)) for key, item in entities.items())
+    return [{"id": key, **({"name": name} if name else {})} for key, name in names]
+
+
 def only[T](entities: dict[str, T], wanted: str | None, kind: str) -> T:
     """The entity asked for, or the only one there is."""
     if wanted is not None:
         if wanted not in entities:
-            raise CadrikaError("not_found", f"no {kind} {wanted}")
+            raise CadrikaError(
+                "not_found",
+                f"no {kind} {wanted}",
+                hint="it is asked for by its id",
+                details=_named(entities),
+            )
         return entities[wanted]
     if len(entities) != 1:
         raise CadrikaError(
             "ambiguous",
             f"there are {len(entities)} of {kind}: name one",
-            details=[{"id": key} for key in entities],
+            details=_named(entities),
         )
     return next(iter(entities.values()))
 

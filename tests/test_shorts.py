@@ -1,6 +1,7 @@
 """Upright films: words that fit, stand on time, stay off faces and wait for a person."""
 
 import hashlib
+import html
 import itertools
 import json
 import random
@@ -191,7 +192,24 @@ def test_a_screen_ends_where_the_thought_does():
 
 def test_capitals_leave_the_small_marks_out():
     assert captions.written("well, *3.5 km.* Yes!", upper=True) == "WELL *3.5 KM* YES!"
+    # Without a colon it is not seen where somebody else begins to speak.
+    assert captions.written("They say: no.", upper=True) == "THEY SAY: NO"
     assert captions.written("well, *yes.*", upper=False) == "well, *yes.*"
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_a_screen_is_seen_long_enough_where_there_is_time(seed):
+    order = random.Random(seed)
+    edges = [0, *sorted(order.sample(range(1, 400), 30)), 400]
+    spans = [(a, b) for a, b in itertools.pairwise(edges)]
+    made = captions.unhurried(spans, 14, 5)
+    assert (made[0][0], made[-1][1]) == (0, 400)
+    assert all(one[1] == other[0] and one[0] < one[1] for one, other in itertools.pairwise(made))
+    # Nobody gives away what it needs itself, and nobody long enough before is short now.
+    for (a, b), (first, last) in zip(spans, made, strict=True):
+        assert last - first >= min(14, b - a)
+    quick = [(0, 40), (40, 45), (45, 60), (70, 74), (90, 130)]
+    assert captions.unhurried(quick, 14, 5) == [*((0, 35), (35, 46), (46, 60), (65, 79), (90, 130))]
 
 
 # --- through the command line -------------------------------------------------------------------
@@ -234,7 +252,7 @@ def test_a_moment_becomes_a_short(film, tmp_path):
     assert made["unusual"] == "its length"
     told = one("captions.text", sheet=short.id)
     written = " ".join(line.split("s  ")[1] for line in told["screens"])
-    assert written == "Three mm four five Six Seven"
+    assert written == "THREE MM FOUR FIVE SIX SEVEN"
     # What the film had cut is cut here too, and the film itself stays as it was.
     assert "Mm-hmm" not in written
     assert one("words.read", sheet=short.id, film=True)["lines"][0].startswith("0-2  cut:")
@@ -280,6 +298,14 @@ def test_what_does_not_fit_is_refused_before_it_is_rendered(film):
     assert (error["code"], [item["word"] for item in error["details"]]) == ("other_words", [6, 7])
     screens.append({"first": 6, "last": 7, "text": ""})
     assert one("shorts.write", shorts=file([{"sheet": short, "screens": screens}]))["ok"]
+    # One is changed without the others; what it takes words from is divided again by hand.
+    screens = [{"first": 6, "last": 7, "text": "*five: six,*"}]
+    assert one("shorts.write", shorts=file([{"sheet": short, "screens": screens}]))["ok"]
+    told = one("captions.text", sheet=short)["screens"]
+    assert [line.split("s  ")[1] for line in told] == [
+        "THREE   (heard: Three mm four)",
+        "*FIVE: SIX*",
+    ]
 
 
 def test_the_look_is_changed_for_one_or_for_all(film, tmp_path):
@@ -313,7 +339,7 @@ def test_one_line_approves_what_is_ticked(film, no_faces, capsys):
     page = Path(one("review.shorts", language="ru")["page"]).read_text(encoding="utf-8")
     assert all(f'value="{item}"' in page for item in seen)
     assert shorts_page.labels("ru")["title"] in page and shorts_page.ENGLISH["title"] not in page
-    line = page.split("data-line='")[1].split("'")[0]
+    line = html.unescape(page.split("data-line='")[1].split("'")[0])
     assert one("shorts.approve", seen=seen[0], agent="helper")["error"]["code"] == "not_a_person"
     assert one("render.final", sheet=names[0])["error"]["code"] == "not_approved"
     assert cli.main(app.build(), shlex.split(line + ",".join(seen))[1:]) == 0
