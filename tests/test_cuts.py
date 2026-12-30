@@ -7,7 +7,7 @@ import pytest
 import video_lab
 from sample_project import sample
 
-from cadrika.core import changes, checks, cuts, sheets
+from cadrika.core import checks, cuts, sheets
 from cadrika.core.errors import CadrikaError
 from cadrika.core.model import Member, Project, Recording, Sheet
 from cadrika.store.folder import Call, ProjectFolder
@@ -307,5 +307,5 @@ def test_a_thousand_names_are_not_an_answer(tmp_path):
     answer = folder.commit(
         lambda project: cuts.propose(project, cuts.Propose(cuts=wanted, **where)), Call("test")
     )
-    assert len(answer["touched"]["added"]) == changes.NAMED
-    assert answer["touched"]["not_named"] == {"added": 250 - changes.NAMED}
+    assert answer["touched"] == {"added": {"cuts": 250}}
+    assert len(folder.journal.entries[-1]["change"]["entities"]) == 250

@@ -128,7 +128,11 @@ def test_a_dry_run_tells_what_the_edit_does(one, tmp_path):
     assert dry.pop("revision") + 1 == real.pop("revision")
     known |= {"manual", "applied", "a pause", "cut_all"}
     assert without_ids(dry, known) == without_ids(real, known)
-    assert [len(real["touched"][name]) for name in ("added", "changed", "removed")] == [2, 1, 0]
+    assert real["touched"] == {
+        "added": {"clips": 1, "cuts": 1},
+        "changed": {"clips": 1},
+        "reordered": {"sheets": 1},
+    }
 
 
 def test_a_cut_through_the_command_line(one):
