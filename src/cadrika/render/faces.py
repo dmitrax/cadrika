@@ -4,6 +4,8 @@ Faces are looked for in the recording and not in the film: under the letters one
 found, and there it is too late. Then they are put where the windows put them.
 """
 
+import functools
+import json
 import os
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -18,8 +20,10 @@ from cadrika.core.model import Box, Canvas, Media, Project, Scene, Sheet
 from cadrika.core.sheets import in_film, only
 from cadrika.core.tools import Arguments, JobContext, Module, Source, Tool
 from cadrika.ffmpeg.run import Monitor, ffmpeg, seconds
-from cadrika.platform import models
-from cadrika.render import lettering, sound
+from cadrika.platform import models, paths
+from cadrika.platform.files import write_atomic
+from cadrika.platform.tools import checked_tools
+from cadrika.render import cache, lettering, sound
 
 Sources = Callable[[Media, Path, Monitor], Source]
 Rect = tuple[float, float, float, float]
@@ -27,6 +31,8 @@ Rect = tuple[float, float, float, float]
 # The model looks at squares of this size; a face is looked for this many times a second.
 SIDE, OFTEN = 640, 3
 SURE, SAME = 0.7, 0.3
+# Raised when the same picture begins to give other faces.
+VERSION = 1
 # Of the height of a face: a touch this deep is not seen as one. A window may take this much of
 # its area: the box of a face is a little larger than the face.
 TOUCH, CUT = 0.05, 0.08
@@ -97,33 +103,68 @@ def _finder(model: Path) -> Callable[[np.ndarray], list[Rect]]:
 def look(
     project: Project, sheet: Sheet, sources: Sources, context: JobContext
 ) -> Iterator[list[Face]]:
-    """The faces of every moment looked at, clip by clip."""
-    find = _finder(models.find_faces())
+    """The faces of every moment looked at, clip by clip. A clip is looked through once."""
+
+    @functools.cache
+    def finder() -> Callable[[np.ndarray], list[Rect]]:
+        return _finder(models.find_faces())
+
     monitor, frame = Monitor.of(context), time.frame_ticks(sheet.rate)
     for number, clip in enumerate(project.clips[name] for name in sheet.main):
         media = project.media[project.recordings[clip.recording_id].members[0].media_id]
-        video = sources(media, context.folder, monitor).video
-        wide, high = media.video.width, media.video.height
-        smaller = SIDE / max(wide, high)
-        length = clip.out_frames * frame
-        with sound.workspace() as folder:
-            ffmpeg(
-                [
-                    *("-ss", seconds(Fraction(clip.src_in, time.TICKS)), "-i", video),
-                    *("-t", seconds(Fraction(length, time.TICKS)), "-map", "0:V:0"),
-                    "-vf",
-                    f"fps={OFTEN}:round=up:start_time=0,"
-                    f"scale={round(wide * smaller)}:{round(high * smaller)},"
-                    f"pad={SIDE}:{SIDE}:0:0,format=bgr24",
-                    *("-f", "rawvideo", folder / "pictures"),
-                ],
-                monitor=monitor,
-            )
-            raw = np.fromfile(folder / "pictures", dtype=np.uint8)
-        for place, picture in enumerate(raw.reshape(-1, SIDE, SIDE, 3)):
+        source = sources(media, context.folder, monitor)
+        size, length = (media.video.width, media.video.height), clip.out_frames * frame
+        kept = _kept(source, clip.src_in, length, size)
+        found = _read(kept)
+        if found is None:
+            pictures = _pictures(source.video, clip.src_in, length, size, monitor)
+            found = [[list(box) for box in finder()(picture)] for picture in pictures]
+            write_atomic(kept, json.dumps(found).encode())
+        for place, boxes in enumerate(found):
             at = min(clip.src_in + place * time.TICKS // OFTEN, clip.src_in + length - frame)
-            yield [Face(at, tuple(edge / smaller for edge in box)) for box in find(picture)]
+            yield [Face(at, tuple(edge * max(size) / SIDE for edge in box)) for box in boxes]
         context.progress(number + 1, len(sheet.main))
+
+
+def _kept(source: Source, src_in: int, length: int, size: tuple[int, int]) -> Path:
+    """Where the faces of a piece of a recording are kept: named by all that they come from."""
+    key = cache.key_of(
+        {
+            "version": VERSION,
+            "model": models.FACES[0].sha256,
+            "ffmpeg": checked_tools().build,
+            "source": source.identity,
+            "piece": [src_in, length, *size],
+            "looked": [SIDE, OFTEN, SURE, SAME],
+        }
+    )
+    return paths.cache_dir() / "faces" / f"{key}.json"
+
+
+def _read(kept: Path) -> list | None:
+    try:
+        return json.loads(kept.read_bytes())
+    except OSError, ValueError:
+        return None
+
+
+def _pictures(
+    video: Path, src_in: int, length: int, size: tuple[int, int], monitor: Monitor
+) -> np.ndarray:
+    wide, high = (round(edge * SIDE / max(size)) for edge in size)
+    with sound.workspace() as folder:
+        ffmpeg(
+            [
+                *("-ss", seconds(Fraction(src_in, time.TICKS)), "-i", video),
+                *("-t", seconds(Fraction(length, time.TICKS)), "-map", "0:V:0"),
+                "-vf",
+                f"fps={OFTEN}:round=up:start_time=0,scale={wide}:{high},"
+                f"pad={SIDE}:{SIDE}:0:0,format=bgr24",
+                *("-f", "rawvideo", folder / "pictures"),
+            ],
+            monitor=monitor,
+        )
+        return np.fromfile(folder / "pictures", dtype=np.uint8).reshape(-1, SIDE, SIDE, 3)
 
 
 def ovals(found: list[Face], scene: Scene, src_in: int, src_out: int) -> tuple:

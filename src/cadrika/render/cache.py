@@ -38,6 +38,10 @@ def key_of(parts: dict) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def sum_of(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 def _sha256(path: Path) -> str:
     with open(path, "rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
@@ -86,8 +90,9 @@ def trim(kept: set[Path], limit: int = LIMIT_BYTES) -> None:
 
 
 # Everything here is made again when it is needed: sound and pictures of the originals,
-# rendered segments, and what a render that died has left behind.
-KINDS = ("media", "segments", "work")
+# rendered segments, where the faces are, single frames, and what a render that died has
+# left behind.
+KINDS = ("media", "segments", "faces", "frames", "work")
 
 
 def _weigh(kind: str) -> dict:
@@ -100,7 +105,7 @@ class Show(Arguments):
 
 
 class Clear(Arguments):
-    what: Literal["all", "media", "segments", "work"] = "all"
+    what: Literal["all", "media", "segments", "faces", "frames", "work"] = "all"
     yes: bool = False
     """really do it; without it the answer only tells what would go"""
 

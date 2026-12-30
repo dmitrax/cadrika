@@ -6,6 +6,7 @@ import itertools
 import json
 import random
 import shlex
+import shutil
 import struct
 import subprocess
 from importlib import resources
@@ -24,7 +25,7 @@ from cadrika.core.errors import CadrikaError
 from cadrika.core.model import Art, Box, Canvas, Letters, Screen, Short, Style, Window
 from cadrika.core.time import TICKS
 from cadrika.core.words import Word
-from cadrika.platform import models
+from cadrika.platform import models, paths
 from cadrika.render import cache, faces, layers, lettering, segments, shorts_page
 from cadrika.render.sheets import smaller
 from cadrika.store.folder import ProjectFolder
@@ -449,6 +450,8 @@ def test_letters_on_a_face_and_a_face_in_two(film, monkeypatch, tmp_path):
     def there(*box):
         """A face, in pixels of the recording, which is 64 by 64 and is looked at tenfold."""
         monkeypatch.setattr(faces, "_finder", lambda _m: lambda _p: [tuple(e * 10 for e in box)])
+        # Another face in the same picture is not found without looking again.
+        shutil.rmtree(paths.cache_dir() / "faces", ignore_errors=True)
         found = one("review.faces", sheet=short)["found"]
         return {item["problem"] for item in found}
 
