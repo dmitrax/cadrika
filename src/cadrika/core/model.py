@@ -303,7 +303,7 @@ class Style(Entity):
     captions: Letters
     color: Color = "#ffffff"
     accent: Color = "#ffd21f"
-    shade: Annotated[int, Field(ge=0, le=100)] = 75
+    shade: Annotated[int, Field(ge=0, le=100)] = 45
     top: Whole = 206
     bottom: Whole = 320
     side: Whole = 110

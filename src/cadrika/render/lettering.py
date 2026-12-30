@@ -21,7 +21,7 @@ from cadrika.platform.download import sha256_of
 
 NAME, FONTS = "letters.ass", "fonts"
 FILTER = f",ass=filename={NAME}:fontsdir={FONTS}"
-# The shade grows in steps this high, over this many pixels above the captions.
+# The shade grows in steps this high, over this many pixels on each side of the captions.
 STEP, RISE = 4, 130
 HEAD = """[Script Info]
 ScriptType: v4.00+
@@ -86,16 +86,17 @@ def _clock(frame: int, rate: Rate) -> str:
 
 
 def _shade(short: Short, canvas: Canvas, end: str) -> list[str]:
-    """Darker step by step, so that the letters are read over anything that is beneath."""
+    """A soft band behind the captions, darkest at the letters and gone above and under them: the
+    letters are read over anything, and the rest of the picture stays as it is."""
     style, lines = short.style, []
-    full = canvas.height - style.bottom - style.captions.size - 20
-    top = max(0, full - RISE)
-    for y in range(top, full + STEP, STEP) if style.shade else ():
-        share = min(1.0, (y - top) / max(1, full - top)) * style.shade / 100
+    low = canvas.height - style.bottom
+    high = low - style.captions.size
+    for y in range(max(0, high - RISE), min(canvas.height, low + RISE), STEP):
+        away = max(high - y, y - low, 0) / RISE
+        # Eased at both ends, so that no edge of the band is seen.
+        share = (1 - away) ** 2 * (1 + 2 * away) * style.shade / 100
         if alpha := round(255 * share):
-            # The last one goes on to the bottom.
-            high = STEP if y < full else canvas.height - y
-            box = f"m 0 0 l {canvas.width} 0 {canvas.width} {high} 0 {high}"
+            box = f"m 0 0 l {canvas.width} 0 {canvas.width} {STEP} 0 {STEP}"
             lines.append(
                 f"Dialogue: 0,0:00:00.00,{end},Shade,,0,0,0,,"
                 f"{{\\pos(0,{y})\\alpha&H{255 - alpha:02X}&\\p1}}{box}{{\\p0}}"
