@@ -71,9 +71,24 @@ def show(service, folder, name, **asked):
     return service.call("frame.show", {"sheet": name, **asked}, channel="test", folder=folder)
 
 
+def colours(raw, *, full):
+    """Red, green and blue by the formula of the old matrix. ffmpeg has other code for this on
+    every processor, and what two of them give is further apart than what is compared here."""
+    wide, high = 1080, 1920
+    numbers = np.frombuffer(raw, np.uint8).astype(float)
+    light = numbers[: wide * high].reshape(high, wide)
+    tints = numbers[wide * high :].reshape(2, high // 2, wide // 2) - 128
+    blue, red = tints.repeat(2, axis=1).repeat(2, axis=2)
+    if not full:
+        light, blue, red = (light - 16) * 255 / 219, blue * 255 / 224, red * 255 / 224
+    made = (light + 1.402 * red, light - 0.344136 * blue - 0.714136 * red, light + 1.772 * blue)
+    return np.stack(made, axis=-1).round().clip(0, 255).astype(int)
+
+
 def pixels(file):
-    raw = video_lab.run([*video_lab.FFMPEG, "-i", file, "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
-    return np.frombuffer(raw, np.uint8).reshape(1920, 1080, 3).astype(int)
+    """Of a JPEG, as it is written in the file."""
+    raw = ["-pix_fmt", "yuvj420p", "-f", "rawvideo", "-"]
+    return colours(video_lab.run([*video_lab.FFMPEG, "-i", file, *raw]), full=True)
 
 
 class Context:
@@ -103,13 +118,13 @@ def of_the_film(folder, name, sources, at, tmp_path):
         [
             *(*video_lab.FFMPEG, *map(str, segments.inputs(segment, segment.source.video, None))),
             *("-filter_complex", f"{graph},select=eq(n\\,{inside})[v]", "-map", "[v]"),
-            *("-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"),
+            *("-frames:v", "1", "-pix_fmt", "yuv420p", "-f", "rawvideo", "-"),
         ],
         cwd=beside,
         capture_output=True,
         check=True,
     ).stdout
-    return np.frombuffer(raw, np.uint8).reshape(1920, 1080, 3).astype(int)
+    return colours(raw, full=False)
 
 
 @pytest.mark.parametrize("at", [0, 40, 97])
